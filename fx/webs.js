@@ -320,16 +320,19 @@
   }
 
   /* ---- suit rendering --------------------------------------------------------
-     The hero is an original design: a graphite suit with teal piping and a
-     teal visor band, orange gloves and boots, a chevron on the chest.
+     The hero is an original design: a crimson suit with black seams down
+     every limb, a bold black chevron across the chest and a black belt,
+     glossy black gloves and boots, and a red mask with one sharp white visor
+     band. Deliberately no spider emblem and no web pattern on the suit.
      Limbs are tapered capsules shaded as cylinders (light from the upper
      left); `stripe` adds the suit's seam and teal piping along a limb. */
   const PAL = {
-    suit: ['#10141B', '#262E3B', '#46526A'],
-    suitFar: ['#0A0D12', '#1B212B', '#323B4C'],
-    trim: ['#0C6F67', '#18B3A3', '#6FE6D8'],
-    accent: ['#8E3A0E', '#E2672A', '#FFA066'],
-    accentFar: ['#6A2A0A', '#B04E1F', '#D97A45']
+    suit: ['#5A0A12', '#B3121F', '#EC4651'],
+    suitFar: ['#3A060B', '#7C0D17', '#A9262F'],
+    trim: ['#08080B', '#121318', '#3B3E48'],
+    accent: ['#060709', '#17191F', '#4A4E5A'],
+    accentFar: ['#040506', '#0E0F13', '#2C2F37'],
+    visor: ['#9AA3B0', '#E6EBF1', '#FFFFFF']
   };
   const L2 = [-0.6, -0.8];
 
@@ -374,8 +377,8 @@
         g.stroke();
       };
       line(0.42, Math.max(0.5, U * 0.03), 'rgba(255,255,255,0.16)');
-      line(-0.5, Math.max(0.8, U * 0.07), PAL.trim[1]);
-      line(-0.5, Math.max(0.4, U * 0.025), PAL.trim[2]);
+      line(-0.48, Math.max(1.4, U * 0.17), PAL.trim[1]);
+      line(-0.48, Math.max(0.4, U * 0.025), PAL.trim[2]);
       g.restore();
     }
     // a thin dark contour separates overlapping limbs
@@ -531,7 +534,7 @@
 
     arm(far);
     leg(far);
-    // torso: graphite, a teal chevron on the chest, an orange belt line
+    // torso: crimson, a black chevron across the chest, a black belt
     const pv = J.pelvis, ch = J.chest;
     const base = [pv[0] + J.up[0] * U * 0.15, pv[1] + J.up[1] * U * 0.15];
     cap(base, ch, U * 0.6, U * 0.8, PAL.suit, false);
@@ -543,17 +546,22 @@
       g.rotate(J.ua + Math.PI / 2);         // local: -y up the body, +x toward the front
       g.scale(face, 1);
       g.lineCap = 'round'; g.lineJoin = 'round';
-      g.strokeStyle = PAL.trim[1]; g.lineWidth = U * 0.16;
-      g.beginPath(); g.moveTo(-U * 0.55, -U * 0.25); g.lineTo(U * 0.12, U * 0.32); g.lineTo(U * 0.95, -U * 0.3); g.stroke();
-      g.strokeStyle = PAL.trim[2]; g.lineWidth = U * 0.05;
-      g.beginPath(); g.moveTo(-U * 0.55, -U * 0.27); g.lineTo(U * 0.12, U * 0.3); g.lineTo(U * 0.95, -U * 0.32); g.stroke();
-      g.strokeStyle = PAL.accent[1]; g.lineWidth = U * 0.1;
+      const yg = g.createLinearGradient(-U, 0, U, 0);
+      yg.addColorStop(0, PAL.trim[0]); yg.addColorStop(0.55, PAL.trim[1]); yg.addColorStop(1, PAL.trim[2]);
+      g.fillStyle = yg;
+      g.beginPath();
+      g.moveTo(-U * 1.3, -U * 1.2); g.lineTo(U * 1.3, -U * 1.2);
+      g.lineTo(U * 1.3, -U * 0.42); g.lineTo(U * 0.14, U * 0.42); g.lineTo(-U * 1.3, -U * 0.42);
+      g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = Math.max(0.5, U * 0.03);
+      g.beginPath(); g.moveTo(U * 1.3, -U * 0.42); g.lineTo(U * 0.14, U * 0.42); g.lineTo(-U * 1.3, -U * 0.42); g.stroke();
+      g.strokeStyle = PAL.accent[1]; g.lineWidth = U * 0.16;
       g.beginPath(); g.moveTo(-U, U * 1.85); g.lineTo(U, U * 1.85); g.stroke();
       g.restore();
     }
-    cap(J.shoulder, J.neck, U * 0.36, U * 0.27, PAL.suit, false);
+    cap(J.shoulder, J.neck, U * 0.36, U * 0.27, PAL.accent, false);
 
-    // head: a smooth mask with one wide teal visor band
+    // head: a smooth red mask with one sharp white visor band
     const hx = J.head[0], hy = J.head[1], ha = J.headAng;
     if (sil) { g.beginPath(); g.ellipse(hx, hy, U * 0.62, U * 0.52, ha, 0, TAU); g.fill(); }
     else {
@@ -568,17 +576,18 @@
       g.save(); g.clip();
       // the visor wraps round the face side of the head
       g.beginPath();
-      g.moveTo(-U * 0.1, -U * 0.2);
-      g.quadraticCurveTo(U * 0.3, -U * 0.27, U * 0.62, -U * 0.16);
-      g.lineTo(U * 0.62, U * 0.08);
-      g.quadraticCurveTo(U * 0.3, U * 0.04, -U * 0.06, U * 0.06);
+      g.moveTo(-U * 0.12, -U * 0.2);
+      g.quadraticCurveTo(U * 0.28, -U * 0.34, U * 0.62, -U * 0.28);
+      g.lineTo(U * 0.62, U * 0.12);
+      g.quadraticCurveTo(U * 0.3, U * 0.08, -U * 0.04, U * 0.02);
       g.closePath();
-      const vg = g.createLinearGradient(0, -U * 0.24, 0, U * 0.08);
-      vg.addColorStop(0, PAL.trim[2]); vg.addColorStop(0.45, PAL.trim[1]); vg.addColorStop(1, PAL.trim[0]);
+      const vg = g.createLinearGradient(0, -U * 0.24, 0, U * 0.06);
+      vg.addColorStop(0, PAL.visor[2]); vg.addColorStop(0.5, PAL.visor[1]); vg.addColorStop(1, PAL.visor[0]);
       g.fillStyle = vg; g.fill();
       g.fillStyle = 'rgba(255,255,255,0.75)';
       g.beginPath(); g.ellipse(U * 0.26, -U * 0.17, U * 0.18, U * 0.035, -0.08, 0, TAU); g.fill();
-      // an orange cheek plate behind the visor
+      // a black band round the visor and a black cheek plate below it
+      g.strokeStyle = PAL.trim[0]; g.lineWidth = U * 0.05; g.stroke();
       g.fillStyle = PAL.accent[1];
       g.beginPath(); g.ellipse(-U * 0.16, U * 0.24, U * 0.11, U * 0.07, 0.4, 0, TAU); g.fill();
       g.restore();
