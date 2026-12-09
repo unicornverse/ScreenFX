@@ -320,18 +320,20 @@
   }
 
   /* ---- suit rendering --------------------------------------------------------
-     The hero is an original design: a crimson suit with black seams down
-     every limb, a bold black chevron across the chest and a black belt,
-     glossy black gloves and boots, and a red mask with one sharp white visor
-     band. Deliberately no spider emblem and no web pattern on the suit.
+     The hero is an original design in red and blue: a red suit with blue
+     stripes down every limb, a blue panel across the front of the chest and
+     a blue belt, blue gloves and boots, and a red mask with one big angular
+     white eye in a black rim. Drawn as a chibi cartoon: big head, ink
+     outlines, flat cel shading. Deliberately no spider emblem and no web
+     pattern on the suit.
      Limbs are tapered capsules shaded as cylinders (light from the upper
      left); `stripe` adds the suit's seam and teal piping along a limb. */
   const PAL = {
     suit: ['#5A0A12', '#B3121F', '#EC4651'],
     suitFar: ['#3A060B', '#7C0D17', '#A9262F'],
-    trim: ['#08080B', '#121318', '#3B3E48'],
-    accent: ['#060709', '#17191F', '#4A4E5A'],
-    accentFar: ['#040506', '#0E0F13', '#2C2F37'],
+    trim: ['#1D4690', '#3567B5', '#6F97E0'],
+    accent: ['#1D4690', '#3567B5', '#6F97E0'],
+    accentFar: ['#143367', '#27508F', '#4F74B5'],
     visor: ['#9AA3B0', '#E6EBF1', '#FFFFFF']
   };
   const L2 = [-0.6, -0.8];
@@ -385,6 +387,16 @@
       line(0.42, Math.max(0.5, U * 0.03), 'rgba(255,255,255,0.16)');
       line(-0.48, Math.max(1.4, U * 0.17), PAL.trim[1]);
       line(-0.48, Math.max(0.4, U * 0.025), PAL.trim[2]);
+      // ink seam bands across the limb, bowed like they wrap round it: they
+      // give the suit definition without turning into a web pattern
+      g.strokeStyle = INK; g.lineWidth = Math.max(0.9, U * 0.06); g.lineCap = 'round';
+      [0.3, 0.64].forEach((t) => {
+        const cx = ax + dx * t, cy = ay + dy * t, r = (ra + (rb - ra) * t) * 1.05;
+        g.beginPath();
+        g.moveTo(cx - nx * r, cy - ny * r);
+        g.quadraticCurveTo(cx + tx * r * 0.45, cy + ty * r * 0.45, cx + nx * r, cy + ny * r);
+        g.stroke();
+      });
       g.restore();
     }
     // a thick ink contour, cartoon style
@@ -560,8 +572,14 @@
       g.moveTo(-U * 0.1, -U * 1.2); g.lineTo(U * 1.3, -U * 1.2);
       g.lineTo(U * 1.3, -U * 0.3); g.lineTo(U * 0.5, U * 0.42); g.lineTo(-U * 0.1, -U * 0.1);
       g.closePath(); g.fill();
-      g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = Math.max(0.5, U * 0.03);
+      g.strokeStyle = INK; g.lineWidth = Math.max(0.8, U * 0.05);
       g.beginPath(); g.moveTo(U * 1.3, -U * 0.3); g.lineTo(U * 0.5, U * 0.42); g.lineTo(-U * 0.1, -U * 0.1); g.stroke();
+      // muscle definition: a centre line down the front and two ab lines
+      g.lineWidth = Math.max(0.9, U * 0.055);
+      g.beginPath(); g.moveTo(U * 0.5, U * 0.5); g.quadraticCurveTo(U * 0.42, U * 1.1, U * 0.36, U * 1.7); g.stroke();
+      [0.95, 1.35].forEach((y) => {
+        g.beginPath(); g.moveTo(U * 0.12, U * y); g.quadraticCurveTo(U * 0.42, U * (y + 0.12), U * 0.72, U * y); g.stroke();
+      });
       g.strokeStyle = PAL.accent[1]; g.lineWidth = U * 0.16;
       g.beginPath(); g.moveTo(-U, U * 1.85); g.lineTo(U, U * 1.85); g.stroke();
       g.restore();
@@ -597,9 +615,13 @@
       vg.addColorStop(0, PAL.visor[2]); vg.addColorStop(0.5, PAL.visor[1]); vg.addColorStop(1, PAL.visor[0]);
       g.fillStyle = vg; g.fill();
       // a thick black rim round the eye, then a small glint inside it
-      g.strokeStyle = PAL.trim[0]; g.lineWidth = U * 0.08; g.stroke();
+      g.strokeStyle = INK; g.lineWidth = U * 0.08; g.stroke();
       g.fillStyle = 'rgba(255,255,255,0.9)';
       g.beginPath(); g.ellipse(U * 0.26, -U * 0.3, U * 0.09, U * 0.03, -0.4, 0, TAU); g.fill();
+      // one seam over the mask, brow to the nape, so the head has shape
+      g.strokeStyle = INK; g.lineWidth = U * 0.035; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(U * 0.42, -U * 0.46); g.quadraticCurveTo(-U * 0.1, -U * 0.62, -U * 0.42, U * 0.05); g.stroke();
+      g.beginPath(); g.moveTo(U * 0.38, U * 0.34); g.quadraticCurveTo(U * 0.05, U * 0.5, -U * 0.26, U * 0.44); g.stroke();
       g.restore();
       g.beginPath(); g.ellipse(0, 0, U * 0.46, U * 0.57, 0, 0, TAU);
       g.strokeStyle = INK; g.lineWidth = Math.max(0.8, U * 0.045); g.stroke();
@@ -1000,10 +1022,8 @@
    * 2. WEB SHOOTER — a gloved forearm comes in from the bottom-right, tracks
    *    the pointer, and fires where you click. The shot is a glob of fluid
    *    trailing a cord; it bursts into a round orb web on the ELEMENT under
-   *    the click: the web is sized to it, and spokes that run past its edge
-   *    stop there and fold over it (so a shot near a corner wraps the
-   *    corner). On impact the cord snaps back into the wrist: nothing is left
-   *    hanging.
+   *    the click, sized to it and always drawn whole, even over its edge.
+   *    On impact the cord snaps back into the wrist: nothing is left hanging.
    *
    *    Webs are rendered once, shadow baked in, and only blitted after.
    * ====================================================================== */
@@ -1148,32 +1168,10 @@ ${R} .sfx-webs{animation:sfx-fade-out ${FADE}ms cubic-bezier(0.22,1,0.36,1) ${to
       return null;
     };
 
-    /* Where cords reach the element's edge they stop and fold over it: a
-       short tab of silk running along the edge. */
+    /* A web sized to the element under the shot (smaller on small things). */
     function makeHit(x, y, s) {
       const r = s ? clamp(Math.min(s.w, s.h) * 0.3, 15, 30) : rand(17, 26);
-      const R = r * 2.6;                           // the web's outer radius
-      const wraps = [];
-      if (s) {
-        const n = 16;
-        for (let i = 0; i < n; i++) {
-          const a = (i / n) * TAU + rand(-0.15, 0.15);
-          const len = R * rand(0.95, 1.05);
-          const dx = Math.cos(a), dy = Math.sin(a);
-          let cut = len, side = -1;
-          const ts = [];
-          if (dx > 0) ts.push([(s.x + s.w - x) / dx, 1]); else if (dx < 0) ts.push([(s.x - x) / dx, 3]);
-          if (dy > 0) ts.push([(s.y + s.h - y) / dy, 2]); else if (dy < 0) ts.push([(s.y - y) / dy, 0]);
-          ts.forEach(([tt, sd]) => { if (tt >= 0 && tt < cut) { cut = tt; side = sd; } });
-          if (side >= 0) {
-            const bx = x + dx * cut, by = y + dy * cut;
-            const along = side === 0 || side === 2 ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dy) || 1];
-            const tab = clamp(len - cut, 4, 12);
-            wraps.push([bx, by, bx + along[0] * tab, by + along[1] * tab]);
-          }
-        }
-      }
-      return { x, y, r, s, wraps, sprite: webSprite(R, dpr) };
+      return { x, y, sprite: webSprite(r * 2.6, dpr) };
     }
 
     /* ---- shots ------------------------------------------------------------- */
@@ -1300,21 +1298,8 @@ ${R} .sfx-webs{animation:sfx-fade-out ${FADE}ms cubic-bezier(0.22,1,0.36,1) ${to
         const a2 = (age - sh.fly) / 1000;
         const k = 1 - 0.8 * Math.exp(-a2 / 0.06) * Math.cos(a2 * 30);
         const sp = sh.sp;
-        g.save();
-        if (sp.s) { g.beginPath(); g.rect(sp.s.x - 0.5, sp.s.y - 0.5, sp.s.w + 1, sp.s.h + 1); g.clip(); }
+        // always the whole web: never clipped to the element it landed on
         blitSplat(g, sp.sprite, sp.x, sp.y, k);
-        g.restore();
-        if (sp.wraps.length && k > 0.9) {
-          g.save();
-          g.lineCap = 'round';
-          sp.wraps.forEach(([x0, y0, x1, y1]) => {
-            g.strokeStyle = 'rgba(64,70,80,0.45)'; g.lineWidth = 2.8;
-            g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
-            g.strokeStyle = '#F4F4F0'; g.lineWidth = 1.8;
-            g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
-          });
-          g.restore();
-        }
         if (sh.reel) {
           const p = (t - sh.reel.t0) / 150;
           if (p < 1) {
