@@ -186,7 +186,7 @@ void main() { gl_FragColor = vCol; }`;
 ${R} .snap-dim{position:absolute;inset:0;
  background:radial-gradient(90% 75% at ${fromLeft ? '14%' : '86%'} 100%,rgba(60,34,12,.32) 0,rgba(60,34,12,.14) 42%,rgba(60,34,12,0) 70%);
  opacity:0;animation:snap-fade-in 520ms cubic-bezier(.22,1,.36,1) both,snap-fade-out 700ms cubic-bezier(.4,0,.6,1) 2050ms forwards;}
-${R} .snap-hand{position:absolute;bottom:-6vh;${side}:3vw;height:min(72vh,700px);aspect-ratio:670/1000;
+${R} .snap-hand{position:absolute;bottom:-6vh;${side}:3vw;height:min(72vh,700px);aspect-ratio:671/1000;
  animation:snap-rise 700ms cubic-bezier(.16,1,.3,1) both,snap-sink 650ms cubic-bezier(.55,0,.8,.4) 2100ms forwards;}
 ${R} .snap-frames{position:absolute;inset:0;transform-origin:50% 90%;${fromLeft ? 'scale:-1 1;' : ''}
  filter:drop-shadow(0 24px 30px rgba(20,10,4,.45)) drop-shadow(0 0 18px rgba(255,170,80,.18));

@@ -50,7 +50,7 @@
      open tab would otherwise win forever: re-injecting is a no-op, so any
      newly added effect silently does nothing until that tab is reloaded. The
      version check turns "reload every tab" into "the newest build wins". */
-  const RUNTIME = 5;
+  const RUNTIME = 6;
   const prev = window.__screenick;
   if (prev) {
     if (prev.version === RUNTIME) return;      // same build, nothing to do
@@ -182,9 +182,11 @@ ${R} .sfx-dismiss{position:absolute;top:16px;right:16px;width:34px;height:34px;p
 ${R} .sfx-dismiss.sfx-in{opacity:1;transform:scale(1);}
 ${R} .sfx-dismiss:hover{background:rgba(30,30,32,.66)!important;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.52),inset 0 1px 0 rgba(255,255,255,.22),0 8px 24px rgba(0,0,0,.4)!important;}
 ${R} .sfx-dismiss:active{transform:scale(.94);transition-duration:110ms;}
-${R} .sfx-x{position:relative;z-index:1;color:rgba(255,255,255,.96);
- font:500 17px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif!important;}
-${R} .sfx-ring{position:absolute;inset:0;transform:rotate(-90deg);overflow:visible;}
+/* The cross is drawn, not typed: a text "×" sits on the font's baseline and
+   is never optically centred in the circle. */
+${R} .sfx-x{position:relative;z-index:1;display:block;width:12px;height:12px;color:rgba(255,255,255,.96);}
+${R} .sfx-x path{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;}
+${R} .sfx-ring{position:absolute;left:0;top:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible;}
 ${R} .sfx-ring circle{fill:none;stroke-linecap:round;}
 ${R} .sfx-ring-bg{stroke:rgba(255,255,255,.18);stroke-width:2;}
 ${R} .sfx-ring-fg{stroke:rgba(255,255,255,.92);stroke-width:2;stroke-dasharray:${RING_C.toFixed(2)};stroke-dashoffset:0;}
@@ -220,8 +222,9 @@ ${R} .sfx-ring-fg{stroke:rgba(255,255,255,.92);stroke-width:2;stroke-dasharray:$
       <circle class="sfx-ring-bg" cx="17" cy="17" r="${RING_R}"/>
       <circle class="sfx-ring-fg" cx="17" cy="17" r="${RING_R}"/>
     </svg>`);
-    const x = el('span', 'sfx-x');
-    x.textContent = '×';
+    const x = svgFrom(`<svg xmlns="http://www.w3.org/2000/svg" class="sfx-x" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/>
+    </svg>`);
     btn.append(ring, x);
     btn.addEventListener('click', destroy);
     root.appendChild(btn);

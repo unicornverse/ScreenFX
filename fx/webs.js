@@ -205,6 +205,79 @@
     geometry(false);
     return { cv, pad };
   }
+  /* A round orb web, the shape of the Web shooter icon: straight spokes from
+     a small knot, crossed by rings of silk that sag a little toward the
+     centre between each pair of spokes. Same contract as splatSprite: drawn
+     once with its shadow baked in, then only blitted. R is the outer radius. */
+  function webSprite(R, dpr) {
+    const pad = Math.ceil(R * 1.3);
+    const d = Math.min(2, dpr || 1);
+    const cv = el('canvas');
+    cv.width = cv.height = Math.ceil(pad * 2 * d);
+    const g = cv.getContext('2d');
+    g.setTransform(d, 0, 0, d, pad * d, pad * d);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+
+    const n = rint(9, 11);
+    const spokes = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + rand(-0.07, 0.07);
+      spokes.push({ c: Math.cos(a), s: Math.sin(a), len: R * rand(0.92, 1.06) });
+    }
+    const rings = [0.2, 0.36, 0.52, 0.67, 0.82, 0.96].map((f) => f + rand(-0.025, 0.025));
+    const at = (sp, f) => {
+      const rr = Math.min(f * R, sp.len);
+      return [sp.c * rr, sp.s * rr];
+    };
+    const wSpoke = Math.max(1.3, R * 0.05), wRing = Math.max(1.1, R * 0.034);
+    const strands = (extra) => {
+      g.lineWidth = wSpoke + extra;
+      spokes.forEach((sp) => {
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(sp.c * sp.len, sp.s * sp.len); g.stroke();
+      });
+      g.lineWidth = wRing + extra;
+      rings.forEach((f) => {
+        g.beginPath();
+        for (let i = 0; i < n; i++) {
+          const p = at(spokes[i], f), q = at(spokes[(i + 1) % n], f);
+          const sag = 0.86;
+          if (!i) g.moveTo(p[0], p[1]);
+          g.quadraticCurveTo((p[0] + q[0]) / 2 * sag, (p[1] + q[1]) / 2 * sag, q[0], q[1]);
+        }
+        g.stroke();
+      });
+      g.beginPath(); g.arc(0, 0, R * 0.07 + extra / 2, 0, TAU); g.fill();
+    };
+    // baked shadow: the silhouette, blurred and offset, then cut out
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.32)';
+    g.shadowBlur = 5 * d;
+    g.shadowOffsetX = CAST[0] * 7 * d;
+    g.shadowOffsetY = CAST[1] * 7 * d;
+    g.strokeStyle = g.fillStyle = '#000';
+    g.globalAlpha = 0.5;
+    strands(0);
+    g.restore();
+    g.save();
+    g.globalCompositeOperation = 'destination-out';
+    g.strokeStyle = g.fillStyle = '#000';
+    strands(0);
+    g.restore();
+    // a dark edge so the silk reads on white pages, then the silk itself
+    g.strokeStyle = g.fillStyle = 'rgba(52,58,68,0.42)';
+    strands(1.4);
+    g.strokeStyle = g.fillStyle = '#F7F6F1';
+    strands(0);
+    // a thin highlight down each spoke: round, glossy silk
+    g.strokeStyle = 'rgba(255,255,255,0.9)';
+    g.lineWidth = Math.max(0.5, wSpoke * 0.35);
+    spokes.forEach((sp) => {
+      g.beginPath(); g.moveTo(sp.c * R * 0.1 - sp.s * 0.4, sp.s * R * 0.1 + sp.c * 0.4);
+      g.lineTo(sp.c * sp.len * 0.9 - sp.s * 0.4, sp.s * sp.len * 0.9 + sp.c * 0.4); g.stroke();
+    });
+    return { cv, pad };
+  }
+
   const blitSplat = (g, sp, x, y, k) => {
     if (k <= 0.01) return;
     const s = sp.pad * 2 * k;
@@ -907,14 +980,13 @@
   /* ========================================================================
    * 2. WEB SHOOTER — a gloved forearm comes in from the bottom-right, tracks
    *    the pointer, and fires where you click. The shot is a glob of fluid
-   *    trailing a cord; it bursts into a web on the ELEMENT under the click:
-   *    the splat is sized to it, cords that run past its edge stop there and
-   *    fold over it (so a shot near a corner wraps the corner). The cord,
-   *    pulled taut between wrist and target, is then cut at the wrist and
-   *    left hanging from the splat, swinging under gravity until it settles.
+   *    trailing a cord; it bursts into a round orb web on the ELEMENT under
+   *    the click: the web is sized to it, and spokes that run past its edge
+   *    stop there and fold over it (so a shot near a corner wraps the
+   *    corner). On impact the cord snaps back into the wrist: nothing is left
+   *    hanging.
    *
-   *    Cords are verlet ropes (fixed 1/120 s step, distance constraints).
-   *    Splats are rendered once, shadow baked in, and only blitted after.
+   *    Webs are rendered once, shadow baked in, and only blitted after.
    * ====================================================================== */
   function webShooter(stage, css, ctx) {
     const W = window.innerWidth, H = window.innerHeight;
@@ -1061,12 +1133,13 @@ ${R} .sfx-webs{animation:sfx-fade-out ${FADE}ms cubic-bezier(0.22,1,0.36,1) ${to
        short tab of silk running along the edge. */
     function makeHit(x, y, s) {
       const r = s ? clamp(Math.min(s.w, s.h) * 0.3, 15, 30) : rand(17, 26);
+      const R = r * 2.6;                           // the web's outer radius
       const wraps = [];
       if (s) {
         const n = 16;
         for (let i = 0; i < n; i++) {
           const a = (i / n) * TAU + rand(-0.15, 0.15);
-          const len = r * rand(2.1, 3.3);
+          const len = R * rand(0.95, 1.05);
           const dx = Math.cos(a), dy = Math.sin(a);
           let cut = len, side = -1;
           const ts = [];
@@ -1081,11 +1154,10 @@ ${R} .sfx-webs{animation:sfx-fade-out ${FADE}ms cubic-bezier(0.22,1,0.36,1) ${to
           }
         }
       }
-      return { x, y, r, s, wraps, sprite: splatSprite(r, dpr) };
+      return { x, y, r, s, wraps, sprite: webSprite(R, dpr) };
     }
 
     /* ---- shots ------------------------------------------------------------- */
-    const RG = 2100, RDT = 1 / 120, RITER = 6;
     const shots = [];
     const puffs = [];
     let tNow = 0;
@@ -1097,51 +1169,13 @@ ${R} .sfx-webs{animation:sfx-fade-out ${FADE}ms cubic-bezier(0.22,1,0.36,1) ${to
       recoil = 1;
       // flight time grows with distance: the glob leaves at ~4000 px/s and drags
       const fly = clamp(len0 / 4.2, 70, 190);
-      shots.push({ t0: tNow, fly, hx: palm.x, hy: palm.y, tx, ty, sp, rope: null, reel: null, acc: 0, seed: rand(0, TAU) });
+      shots.push({ t0: tNow, fly, hx: palm.x, hy: palm.y, tx, ty, sp, landed: false, reel: null, seed: rand(0, TAU) });
       if (shots.length > 24) shots.shift();
       // a puff of fluid mist at the nozzle
       const dir = Math.atan2(ty - palm.y, tx - palm.x);
       for (let i = 0; i < 7; i++) {
         const a = dir + rand(-0.6, 0.6), v = rand(90, 260);
         puffs.push({ x: palm.x, y: palm.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t0: tNow, r: rand(1, 2.4) });
-      }
-    };
-
-    const startRope = (sh) => {
-      // pinned at the target, other end on the wrist, 5% slack -> catenary
-      const M = 16;
-      const d = Math.hypot(palm.x - sh.tx, palm.y - sh.ty);
-      sh.seg = (d * 1.05) / (M - 1);
-      sh.rope = [];
-      for (let i = 0; i < M; i++) {
-        const k = i / (M - 1);
-        const x = sh.tx + (palm.x - sh.tx) * k, y = sh.ty + (palm.y - sh.ty) * k;
-        sh.rope.push({ x, y, px: x, py: y });
-      }
-      sh.pinEnd = true;
-    };
-
-    const stepRope = (sh) => {
-      const P2 = sh.rope, M = P2.length;
-      for (let i = 1; i < M; i++) {
-        const n = P2[i];
-        const vx = (n.x - n.px) * 0.992, vy = (n.y - n.py) * 0.992;
-        n.px = n.x; n.py = n.y;
-        n.x += vx; n.y += vy + RG * RDT * RDT;
-      }
-      for (let k = 0; k < RITER; k++) {
-        for (let j = 0; j < M - 1; j++) {
-          const i = k % 2 ? M - 2 - j : j;
-          const a = P2[i], b = P2[i + 1];
-          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.0001;
-          const m = (d - sh.seg) / d;
-          const wa = i === 0 ? 0 : 0.5, wb = (i + 1 === M - 1 && sh.pinEnd) ? 0 : 0.5;
-          const sum = wa + wb || 1;
-          a.x += dx * m * wa / sum; a.y += dy * m * wa / sum;
-          b.x -= dx * m * wb / sum; b.y -= dy * m * wb / sum;
-        }
-        P2[0].x = sh.tx; P2[0].y = sh.ty;
-        if (sh.pinEnd) { P2[M - 1].x = palm.x; P2[M - 1].y = palm.y; }
       }
     };
 
@@ -1232,19 +1266,16 @@ ${R} .sfx-webs{animation:sfx-fade-out ${FADE}ms cubic-bezier(0.22,1,0.36,1) ${to
           g.beginPath(); g.arc(x, y, 6, 0, TAU); g.fill();
           continue;
         }
-        if (!sh.rope) startRope(sh);
-        if (sh.pinEnd && age > sh.fly + 200) {
-          // cut at the wrist: keep a dangling piece, the rest whips back in
-          const M = sh.rope.length;
-          const keep = clamp(Math.round(rand(110, 240) / sh.seg), 3, M - 3);
-          sh.reel = { pts: sh.rope.slice(keep).map((n) => [n.x, n.y]), t0: t };
-          sh.rope = sh.rope.slice(0, keep + 1);
-          sh.pinEnd = false;
-          const end = sh.rope[sh.rope.length - 1];
-          end.px = end.x + (palm.x - sh.tx) * 0.006; end.py = end.y + 2;
+        if (!sh.landed) {
+          // on impact the cord lets go of the web and snaps back into the wrist
+          sh.landed = true;
+          const pts = [];
+          for (let i = 0; i <= 10; i++) {
+            const k = i / 10;
+            pts.push([sh.tx + (palm.x - sh.tx) * k, sh.ty + (palm.y - sh.ty) * k]);
+          }
+          sh.reel = { pts, t0: t };
         }
-        sh.acc = Math.min(sh.acc + (raw === undefined ? dt : Math.max(0, raw)) / 1000, 0.1);
-        while (sh.acc >= RDT) { stepRope(sh); sh.acc -= RDT; }
 
         // the splat opens on a damped spring: x(t) = 1 - (1 - s0) e^(-t/tau) cos(wt)
         const a2 = (age - sh.fly) / 1000;
@@ -1265,12 +1296,11 @@ ${R} .sfx-webs{animation:sfx-fade-out ${FADE}ms cubic-bezier(0.22,1,0.36,1) ${to
           });
           g.restore();
         }
-        drawSilk(g, sh.rope.map((n) => [n.x, n.y]), sh.pinEnd ? 2.3 : 1.9, W, H, sh.pinEnd ? 26 : 14);
         if (sh.reel) {
-          const p = (t - sh.reel.t0) / 140;
+          const p = (t - sh.reel.t0) / 150;
           if (p < 1) {
             const pts = sh.reel.pts.map(([x, y]) => [x + (palm.x - x) * easeIn2(p), y + (palm.y - y) * easeIn2(p)]);
-            drawSilk(g, pts, 1.7, W, H, 26, 1 - p);
+            drawSilk(g, pts, 2, W, H, 26, 1 - p);
           } else sh.reel = null;
         }
       }
@@ -1306,7 +1336,7 @@ ${R} .sfx-webs{animation:sfx-fade-out ${FADE}ms cubic-bezier(0.22,1,0.36,1) ${to
   // the hero's rig and the web rendering, for other effects that use him
   sfx.rig = {
     solveRig, drawRig, ik2, crouchPose, P, lerpPose, sstep, D2R, PAL, CAST,
-    capsulePath, shadeCapsule, drawSilk, splatSprite, blitSplat, topBar, ledges
+    capsulePath, shadeCapsule, drawSilk, splatSprite, webSprite, blitSplat, topBar, ledges
   };
 
   sfx.register('spiderman', webSlinger);
