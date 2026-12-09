@@ -210,7 +210,7 @@
       return b;
     };
 
-    const nBeetles = Math.round(clamp((W * H) / 95000, 6, 15) * (reduced ? 0.5 : 1));
+    const nBeetles = Math.round(clamp((W * H) / 45000, 14, 32) * (reduced ? 0.5 : 1));
     for (let i = 0; i < nBeetles; i++) {
       const kind = Math.random() < 0.4 ? 'lady' : 'beetle';
       const edge = rint(0, 3);
@@ -273,7 +273,7 @@
       const p = trail[lo], q = trail[hi], k = (s - p.s) / Math.max(0.001, q.s - p.s);
       return [p.x + (q.x - p.x) * k, p.y + (q.y - p.y) * k, Math.atan2(q.y - p.y, q.x - p.x)];
     };
-    const nAnts = reduced ? 9 : rint(16, 22);
+    const nAnts = reduced ? 14 : rint(30, 42);
     for (let i = 0; i < nAnts; i++) {
       const dir = Math.random() < 0.6 ? 1 : -1;
       // spaced out along the off-screen run-in so they arrive as a column

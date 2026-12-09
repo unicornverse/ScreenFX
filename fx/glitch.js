@@ -39,9 +39,10 @@
    *
    *    TIMING. Errors arrive in bursts with irregular, noise-driven gaps. The
    *    corruption "frame" re-rolls at 9-18 Hz inside a burst, like a decoder at
-   *    video rate. The strong phase is capped at about 4.7s whatever duration
-   *    was asked for. After that come sparse, mild hiccups, and the last one
-   *    resolves into a clean I-frame.
+   *    video rate. Bursts keep coming for the whole duration asked for, in
+   *    waves: after the first ~5s, roughly one gap in three is a 1-2s calm
+   *    stretch, so a long setting never turns into one continuous strobe.
+   *    The last hiccup resolves into a clean I-frame.
    *
    *    PHOTOSENSITIVITY. Nothing inverts or fills the screen. Large-area events
    *    (roll, slice loss, dropout) are spaced at least 400ms apart, so there
@@ -264,14 +265,16 @@ void main() {
     };
 
     // ---- burst schedule ------------------------------------------------------
-    const STRONG = Math.min(4700, OUT_AT);
+    const STRONG = OUT_AT;                           // glitch right up to the end
     const bursts = [];
     let t = 0;
     while (t < STRONG - 120) {
       const dur = t === 0 ? rand(420, 700) : rand(220, 820);
       bursts.push({ a: t, b: Math.min(t + dur, STRONG), amp: rand(0.55, 1), strong: true,
         mosh: t > 0 && Math.random() < 0.42, ms: rand(1, 99) });
-      t += dur + rand(90, 520) * (Math.random() < 0.25 ? 2.2 : 1);
+      t += dur + (t < 4700
+        ? rand(90, 520) * (Math.random() < 0.25 ? 2.2 : 1)
+        : (Math.random() < 0.3 ? rand(900, 1800) : rand(160, 700)));
     }
     t = Math.max(t, STRONG + rand(600, 1400));
     const lastCalm = OUT_AT - 700;
