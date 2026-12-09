@@ -1,10 +1,13 @@
 {
   "name": "screenick",
   "private": true,
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Screenick Chrome extension. Dev tooling only; the extension itself has no runtime dependencies.",
   "scripts": {
-    "icons": "node tools/make-icons.mjs"
+    "icons": "node tools/make-icons.mjs",
+    "store": "node tools/store/build.mjs",
+    "store:capture": "node tools/store/capture.mjs",
+    "pack": "powershell -NoProfile -File tools/pack.ps1"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2"

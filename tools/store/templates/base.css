@@ -1,0 +1,183 @@
+@font-face {
+  font-family: "Jakarta";
+  src: url("../../../fonts/PlusJakartaSans.woff2") format("woff2");
+  font-weight: 200 800;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --cream: #F3EEE6;
+  --ink: #141416;
+  --ink-2: #55524C;
+  --grid: rgb(20 20 22 / 0.055);
+  --lilac: #C2B3FF;
+  --sun: #FFD43B;
+  --sky: #7CC8F2;
+  --tomato: #FF6A55;
+  --mint: #9FE08A;
+  --tangerine: #FF9F43;
+  --pink: #FF8FC7;
+  --violet: #8B6CFF;
+}
+
+html, body { width: 100%; height: 100%; overflow: hidden; }
+
+body {
+  position: relative;
+  font-family: "Jakarta", system-ui, sans-serif;
+  color: var(--ink);
+  background-color: var(--cream);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 40px 40px;
+  background-position: -1px -1px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.abs { position: absolute; }
+
+.display {
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+}
+
+.lede {
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--ink-2);
+}
+
+/* chunky pill label */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 20px 0 8px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.chip img { width: 32px; height: 32px; }
+.chip.plain { padding: 0 20px; }
+
+/* speech bubble with a tail */
+.bubble {
+  position: absolute;
+  padding: 16px 24px;
+  border-radius: 28px;
+  background: #fff;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  box-shadow: 0 18px 40px -16px rgb(40 30 20 / 0.35);
+}
+.bubble::after {
+  content: "";
+  position: absolute;
+  bottom: -12px;
+  left: 34px;
+  width: 26px;
+  height: 26px;
+  background: inherit;
+  border-radius: 4px 0 18px 0;
+  transform: skewX(-18deg) rotate(12deg);
+}
+.bubble.tail-right::after { left: auto; right: 34px; transform: skewX(18deg) rotate(-12deg); border-radius: 0 4px 0 18px; }
+
+/* 3D clay sticker */
+.sticker { position: absolute; filter: drop-shadow(0 18px 18px rgb(60 40 20 / 0.28)); }
+
+/* the real popup, embedded */
+.popup {
+  position: absolute;
+  width: 392px;
+  border: 0;
+  border-radius: 26px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgb(20 20 22 / 0.08),
+    0 50px 90px -30px rgb(40 25 10 / 0.5),
+    0 20px 40px -20px rgb(40 25 10 / 0.3);
+  transform-origin: top left;
+}
+
+/* ---------- shared layout for the 1280x800 screenshots -------------------
+   72px outer margin. Text column: x 72, width 392. Visual: x 504 to 1208.
+   Eyebrow sits at y 72, headline follows at a fixed 28px gap.            */
+.col { position: absolute; left: 72px; top: 72px; width: 392px; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 6px;
+  border-radius: 999px; background: var(--ink); color: #fff;
+  font-size: 16px; font-weight: 700; letter-spacing: -0.01em;
+}
+.eyebrow img { width: 30px; height: 30px; }
+.eyebrow.light { background: #fff; color: var(--ink); }
+.h { margin-top: 28px; font-size: 84px; font-weight: 800; letter-spacing: -0.05em; line-height: 0.94; }
+.h em { font-style: normal; display: inline-block; padding: 2px 14px 8px; margin: 4px 0 0 -6px; border-radius: 22px; transform: rotate(-2deg); }
+.sub { margin-top: 28px; font-size: 21px; font-weight: 500; line-height: 1.42; letter-spacing: -0.01em; }
+
+/* bento of real captures */
+.bento { position: absolute; left: 504px; top: 72px; width: 704px; height: 656px;
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 382px 1fr; gap: 16px; }
+.cap {
+  position: relative; border-radius: 26px; overflow: hidden;
+  background-size: cover; background-repeat: no-repeat;
+  box-shadow: 0 0 0 1px rgb(20 20 22 / 0.08), 0 24px 48px -24px rgb(30 20 10 / 0.45);
+}
+.cap.wide { grid-column: span 2; }
+.cap .chip { position: absolute; left: 16px; bottom: 16px; height: 40px; font-size: 16px; padding: 0 16px 0 6px; }
+.cap .chip img { width: 28px; height: 28px; }
+
+/* ---------- playful layer ------------------------------------------------ */
+/* word sticker: fat rotated pill, like a label slapped on */
+.pop {
+  position: absolute; z-index: 5;
+  padding: 10px 22px 12px; border-radius: 999px;
+  font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1;
+  color: var(--ink); background: #fff;
+  box-shadow: 0 14px 28px -14px rgb(30 20 10 / 0.45);
+}
+/* soft organic blob behind a visual */
+.blob { position: absolute; border-radius: 58% 42% 46% 54% / 48% 56% 44% 52%; }
+/* 3D icon popping out of a card corner */
+.peek { position: absolute; z-index: 4; filter: drop-shadow(0 14px 14px rgb(30 20 10 / 0.3)); }
+/* second headline color */
+.h .alt { color: var(--alt, inherit); }
+
+/* a browser card holding a real effect capture */
+.browser {
+  position: absolute;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--ink), 0 30px 60px -24px rgb(40 25 10 / 0.45);
+}
+.browser .bar {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  background: var(--ink);
+}
+.browser .bar i { width: 12px; height: 12px; border-radius: 50%; background: #FF5F57; }
+.browser .bar i:nth-child(2) { background: #FEBC2E; }
+.browser .bar i:nth-child(3) { background: #28C840; }
+.browser .bar span {
+  margin-left: 14px;
+  height: 22px;
+  flex: 1;
+  max-width: 340px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+}
+.browser .shot { display: block; background-repeat: no-repeat; }
