@@ -11,19 +11,93 @@
 <body>
   <div class="page">
     <header class="masthead">
-      <img class="mast-icon" src="icons/brand.svg" width="52" height="52" alt="">
       <div class="mast-text">
-        <h1 class="t-large-title">Screenick <span class="pill" id="version">v2.0</span></h1>
-        <p class="t-body lede">Full-screen effects for the tab you are looking at, on demand
-          or at a set time.</p>
+        <p class="mast-kicker">Screenick <span id="version">v2.0</span></p>
+        <h1 class="t-large-title">Pranks for whatever tab you’re on</h1>
+        <p class="lede">Set one off now, or book it to go off later while you look busy.</p>
+      </div>
+      <div class="mast-art" aria-hidden="true">
+        <span class="blob b1"><img class="fx-img" src="icons/fx/blackhole.png" width="104" height="104" alt=""></span>
+        <span class="blob b2"><img class="fx-img" src="icons/fx/snap.png" width="84" height="84" alt=""></span>
+        <span class="blob b3"><img class="fx-img" src="icons/fx/bugs.png" width="70" height="70" alt=""></span>
       </div>
     </header>
 
     <nav class="tabs" aria-label="Sections">
-      <a class="tab" href="#playback">Playback</a>
-      <a class="tab" href="#effects">Effects</a>
       <a class="tab" href="#schedules">Schedules</a>
+      <a class="tab" href="#effects">Effects</a>
+      <a class="tab" href="#playback">Playback</a>
     </nav>
+
+    <!-- ================= Schedules ================= -->
+    <section class="section" id="schedules" aria-labelledby="schedHead">
+      <h2 class="section-title" id="schedHead">Schedules</h2>
+      <p class="t-footnote section-lede">Pick an effect and a time. It plays on whatever tab
+        is in front of you at that moment.</p>
+
+      <div class="composer">
+        <img class="fx-img composer-art" src="icons/fx/schedule.png" width="92" height="92" alt="">
+        <div class="field">
+          <span class="field-label" id="pickLabel">Effect</span>
+          <div class="chips" id="addEffect" role="radiogroup" aria-labelledby="pickLabel"></div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="addTime">Time</label>
+          <div class="time-line">
+            <input class="input time-input" id="addTime" type="time" value="16:00" required>
+            <div class="quick" id="quick" role="group" aria-label="Quick times">
+              <button class="btn" type="button" data-in="1">In 1 min</button>
+              <button class="btn" type="button" data-in="5">In 5 min</button>
+              <button class="btn" type="button" data-in="15">In 15 min</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label" id="repeatLabel">Repeat</span>
+          <div class="seg seg-wide" id="repeat" role="radiogroup" aria-labelledby="repeatLabel">
+            <span class="seg-thumb" aria-hidden="true"></span>
+          </div>
+          <div class="days" id="addDays" role="group" aria-label="Days" hidden></div>
+        </div>
+
+        <div class="composer-foot">
+          <p class="t-footnote" id="addNote"></p>
+          <button class="btn btn-primary btn-big" id="addSubmit" type="button">Schedule it</button>
+        </div>
+      </div>
+
+      <div class="notice" id="accessNotice" role="alert" hidden>
+        <div class="notice-text">
+          <p class="t-label">Your schedules can’t play yet</p>
+          <p class="t-body">Chrome needs to let Screenick play effects on your tabs when you
+            aren’t clicking it. Screenick never reads your pages.</p>
+        </div>
+        <button class="btn btn-primary" id="allowAccess" type="button">Allow</button>
+      </div>
+
+      <div id="booked" hidden>
+        <h3 class="sub-title">Booked</h3>
+        <div class="sched-list" id="listGroup"></div>
+        <p class="t-footnote section-foot" id="listFoot"></p>
+      </div>
+
+      <p class="t-footnote section-foot" id="accessFoot" hidden>Screenick can play on your tabs.
+        <button class="link" id="revokeAccess" type="button">Turn off</button></p>
+    </section>
+
+    <!-- ================= Effects ================= -->
+    <section class="section" id="effects" aria-labelledby="effectsHead">
+      <div class="section-bar">
+        <h2 class="section-title" id="effectsHead">Effects</h2>
+        <span class="t-footnote" id="poolCount"></span>
+        <button class="btn btn-plain" id="poolAll" type="button">Include all</button>
+      </div>
+      <p class="t-footnote section-lede">Switch off any you never want Surprise me or a random
+        schedule to pick. Preview plays it right here.</p>
+      <div class="fx-grid" id="fxGrid"></div>
+    </section>
 
     <!-- ================= Playback ================= -->
     <section class="section" id="playback" aria-labelledby="playbackHead">
@@ -59,79 +133,7 @@
         an effect early.</p>
     </section>
 
-    <!-- ================= Effects ================= -->
-    <section class="section" id="effects" aria-labelledby="effectsHead">
-      <div class="section-bar">
-        <h2 class="section-title" id="effectsHead">Effects</h2>
-        <span class="t-footnote" id="poolCount"></span>
-        <button class="btn btn-plain" id="poolAll" type="button">Include all</button>
-      </div>
-      <p class="t-footnote section-lede">Switch off any you never want Surprise me or a random
-        schedule to pick. Preview plays it right here.</p>
-      <div class="fx-grid" id="fxGrid"></div>
-    </section>
-
-    <!-- ================= Schedules ================= -->
-    <section class="section" id="schedules" aria-labelledby="schedHead">
-      <h2 class="section-title" id="schedHead">Schedules</h2>
-
-      <div class="group">
-        <div class="row">
-          <span class="row-text">
-            <span class="t-label">Allow scheduled effects</span>
-            <span class="t-body" id="permState">Off</span>
-          </span>
-          <button class="switch" id="permSwitch" type="button" role="switch" aria-checked="false"
-                  aria-label="Allow scheduled effects"><span class="switch-thumb"></span></button>
-        </div>
-      </div>
-      <p class="t-footnote section-foot" id="permFoot">Clicking the toolbar icon lets Screenick
-        touch that one tab, for that one click. A schedule fires when you are not clicking
-        anything, so it needs standing access to your tabs instead. Screenick never reads page
-        content, and nothing leaves your browser.</p>
-
-      <div class="group" id="listGroup" hidden></div>
-      <div class="empty" id="emptyState">
-        <svg viewBox="0 0 40 40" width="34" height="34" fill="none" stroke="currentColor"
-             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="20" cy="21" r="13"/><path d="M20 13v8.4l5.4 3.4M9 6.6 5.4 10M31 6.6l3.6 3.4"/>
-        </svg>
-        <p class="t-label">Nothing booked yet</p>
-        <p class="t-footnote">Add one below to have an effect ambush you at a set time.</p>
-      </div>
-      <p class="t-footnote section-foot" id="listFoot"></p>
-
-      <h3 class="t-caption add-head">New schedule</h3>
-      <div class="group add">
-        <div class="row">
-          <label class="t-label row-text" for="addEffect">Effect</label>
-          <span class="select-wrap">
-            <img class="select-icon" id="addIcon" src="icons/fx/random.svg" width="22" height="22" alt="">
-            <select class="input" id="addEffect"></select>
-          </span>
-        </div>
-        <div class="row">
-          <label class="t-label row-text" for="addTime">Time</label>
-          <input class="input" id="addTime" type="time" value="16:00" required>
-        </div>
-        <div class="row row-stack">
-          <span class="t-label" id="daysLabel">Repeat</span>
-          <div class="days" id="addDays" role="group" aria-labelledby="daysLabel"></div>
-        </div>
-        <div class="row row-action">
-          <button class="btn btn-primary" id="addSubmit" type="button">
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor"
-                 stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
-            Add schedule
-          </button>
-        </div>
-      </div>
-      <p class="t-footnote section-foot">An effect plays on whichever tab is in front of you at
-        that moment. Nothing fires while Chrome is closed.</p>
-    </section>
-
     <footer class="colophon t-footnote">
-      <img src="icons/brand.svg" width="16" height="16" alt="">
       <span id="colophon">Screenick</span>
     </footer>
   </div>

@@ -1,15 +1,15 @@
 /* ============================================================================
  * Screenick popup
  * ----------------------------------------------------------------------------
- * A 352px surface with one job: play an effect. The colour lives in the
- * effect icons, which are the content; the chrome around them stays neutral
- * so twelve saturated tiles do not have to compete with it. The one accent
- * surface is Surprise me, the primary action.
+ * The black hole leads on a big lilac card, its clay icon spilling off the
+ * corner. Below it, every other effect is a pastel tile in its own colour.
+ * The ink dock at the bottom holds the two actions that aren't a specific
+ * effect: Surprise me and Schedule.
  * ========================================================================== */
 
 body {
-  width: 352px;
-  padding: var(--s3) var(--s3) var(--s3);
+  width: 392px;
+  padding: 14px 16px 12px;
   overflow: hidden;
 }
 
@@ -18,80 +18,65 @@ body {
 .header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 38px;
-  padding-inline: var(--s1);
-  margin-bottom: 10px;
+  gap: var(--s2);
+  margin-bottom: 12px;
 }
 
-.brand {
-  flex: none;
-  display: block;
-  border-radius: 8px;
-}
+.brand { flex: 1; min-width: 0; }
+.wordmark { margin: 0; font-size: 22px; font-weight: 800; line-height: 1.1; letter-spacing: -0.045em; }
+.count { margin: 2px 0 0; font-size: 12px; color: var(--label-3); font-variant-numeric: tabular-nums; }
 
-.brand-text { flex: 1; min-width: 0; }
-.brand-text h1 { margin: 0; font-size: 15.5px; line-height: 1.15; }
-.brand-sub { margin: 1px 0 0; font-variant-numeric: tabular-nums; }
-
-/* ---------- hero: Surprise me --------------------------------------------- */
+/* ---------- hero: the featured effect ------------------------------------- */
 
 .hero {
   position: relative;
   display: flex;
-  align-items: center;
-  gap: var(--s3);
+  align-items: stretch;
   width: 100%;
-  padding: 8px var(--s3) 8px 8px;
-  margin-bottom: var(--s3);
+  min-height: 128px;
+  padding: 16px 0 16px 18px;
+  margin-bottom: 12px;
   border: 0;
-  border-radius: var(--r-tile);
-  background: var(--brand-grad);
-  color: #fff;
+  border-radius: var(--r-card);
+  background: var(--tint);
+  color: var(--on-tint);
   text-align: start;
   cursor: pointer;
-  overflow: hidden;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.22),
-    0 6px 18px -8px rgb(79 91 255 / 0.7);
-  transition: transform var(--t-press) var(--ease-out), filter var(--t-tint) var(--ease-out);
+  transition: transform var(--t-press) var(--ease-out);
 }
 
-/* a soft sheen across the top, so the gradient reads as a surface */
-.hero::before {
-  content: "";
+.hero-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding-right: 120px; }
+.hero-title { font-size: 26px; font-weight: 800; line-height: 1.05; letter-spacing: -0.045em; }
+.hero-sub { margin-top: 4px; font-size: 12px; font-weight: 500; line-height: 1.4; opacity: 0.78; text-wrap: pretty; }
+
+.hero-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding: 5px 6px 5px 14px;
+  border-radius: var(--r-pill);
+  background: #141416;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hero-art {
   position: absolute;
-  inset: 0 0 45% 0;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0));
-  pointer-events: none;
+  right: -2px;
+  top: -16px;
+  width: 132px;
+  height: 132px;
+  rotate: -10deg;
+  filter: drop-shadow(0 14px 16px rgb(40 20 90 / 0.28));
+  transition: rotate var(--spring-ms) var(--spring-bounce), scale var(--spring-ms) var(--spring-bounce);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .hero:hover { filter: brightness(1.06) saturate(1.05); }
-  .hero:hover .hero-icon { transform: rotate(-8deg) scale(1.06); }
+  .hero:hover .hero-art { rotate: 6deg; scale: 1.06; }
 }
-.hero:active { transform: scale(0.98); }
-
-.hero-icon {
-  flex: none;
-  display: block;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25);
-  transition: transform var(--spring-bounce-ms) var(--spring-bounce);
-}
-
-.hero-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.hero-title { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; }
-.hero-sub {
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: rgb(255 255 255 / 0.82);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hero:focus-visible { outline-offset: 3px; border-radius: var(--r-tile); }
+.hero:active { transform: scale(0.985); }
 
 /* ---------- keycaps ------------------------------------------------------- */
 
@@ -99,35 +84,25 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 5px;
-  background: var(--fill);
-  box-shadow: inset 0 -1px 0 var(--separator);
-  color: var(--label-2);
-  font: 600 10.5px/1 var(--font-text);
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: rgb(20 20 22 / 0.08);
+  color: inherit;
+  font: 700 10.5px/1 var(--font);
   font-variant-numeric: tabular-nums;
 }
+.key-ink { background: rgb(255 255 255 / 0.18); }
 
-.key-on-accent {
-  background: rgb(255 255 255 / 0.18);
-  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.15);
-  color: #fff;
-}
+/* ---------- effect tiles -------------------------------------------------- */
 
-/* ---------- effect grid --------------------------------------------------- */
-
-.grid-head {
-  margin: 0 0 var(--s1);
-  padding-inline: var(--s1);
-}
-
-.grid {
+.tiles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 2px 6px;
-  margin-bottom: var(--s3);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
 }
 
 .tile {
@@ -135,35 +110,30 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 9px 4px 7px;
+  gap: 1px;
+  min-height: 80px;
+  padding: 6px 4px 9px;
   border: 0;
   border-radius: var(--r-tile);
-  background: transparent;
-  color: var(--label);
+  background: var(--tint);
+  color: var(--on-tint);
   cursor: pointer;
-  transition:
-    background-color var(--t-tint) var(--ease-out),
-    transform var(--t-press) var(--ease-out);
+  transition: transform var(--t-press) var(--ease-out), filter var(--t-tint) var(--ease-out);
 }
 
-.tile-icon {
-  display: block;
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  /* the icon is a lifted object; one soft shadow, tinted by nothing */
-  box-shadow: 0 1px 1px oklch(0.2 0.02 270 / 0.12), 0 4px 10px -4px oklch(0.2 0.02 270 / 0.35);
-  transition: transform var(--spring-ms) var(--spring);
+.tile-art {
+  width: 48px;
+  height: 48px;
+  filter: drop-shadow(0 6px 6px rgb(20 20 22 / 0.14));
+  transition: scale var(--spring-ms) var(--spring-bounce);
 }
 
 .tile-label {
   max-width: 100%;
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 650;
   line-height: 1.2;
-  letter-spacing: -0.003em;
-  text-align: center;
+  letter-spacing: -0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -172,80 +142,137 @@ body {
 .tile .key {
   position: absolute;
   top: 6px;
-  right: 8px;
+  left: 6px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 6px;
+  font-size: 9.5px;
   opacity: 0;
-  transform: translateY(2px);
-  transition:
-    opacity var(--t-tint) var(--ease-out),
-    transform var(--t-tint) var(--ease-out);
+  transition: opacity var(--t-tint) var(--ease-out);
+}
+
+.badge {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 9.5px;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--bg);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .tile:hover { background: var(--surface); }
-  .tile:hover .tile-icon { transform: translateY(-2px); }
-  .tile:hover .key { opacity: 1; transform: none; }
+  .tile:hover .tile-art { animation: wiggle var(--spring-bounce-ms) var(--spring) both; }
+  .tile:hover .key { opacity: 1; }
 }
-.tile:focus-visible { background: var(--surface); }
-.tile:focus-visible .key { opacity: 1; transform: none; }
+.tile:focus-visible .key { opacity: 1; }
+.tile:active, .tile.is-playing { transform: scale(0.95); }
 
-/* Feedback lands on pointer-down, not on release. */
-.tile:active { transform: scale(0.95); }
-.tile.is-playing .tile-icon { transform: scale(0.92); }
+/* ---------- duration ------------------------------------------------------ */
 
-/* ---------- rows ---------------------------------------------------------- */
+.dur { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding-inline: 2px; }
+.dur-label { flex: none; font-size: 12.5px; font-weight: 650; }
+.dur .seg { flex: 1; }
+.dur .seg-opt { height: 30px; padding: 0 8px; }
 
-.group { margin-bottom: var(--s3); }
-.row { min-height: 44px; }
-.row .seg { margin-inline-start: auto; }
-.row .seg-opt { height: 24px; padding: 0 9px; font-size: 12px; }
+/* ---------- dock: Surprise me + Schedule ---------------------------------- */
 
-.row-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--accent-wash);
-  color: var(--accent);
+.dock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-pill);
+  background: #141416;
+  color: #fff;
 }
 
-#schedulesRow .row-text { display: flex; flex-direction: column; }
+.dock-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: #fff;
+  color: #141416;
+  text-align: start;
+  cursor: pointer;
+  transition: transform var(--t-press) var(--ease-out);
+}
+.dock-main img { transition: rotate var(--spring-ms) var(--spring-bounce); }
+.dock-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.dock-title { font-size: 14px; font-weight: 750; letter-spacing: -0.02em; }
+.dock-sub { font-size: 11px; color: #6A696F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock-main .key { background: #EFEEEB; }
 
-/* ---------- footnote / status --------------------------------------------- */
+.dock-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: #fff;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--t-tint) var(--ease-out);
+}
+.dock-side-text { display: flex; flex-direction: column; font-size: 12.5px; font-weight: 700; line-height: 1.2; }
+.dock-side-sub { font-size: 10.5px; font-weight: 500; color: rgb(255 255 255 / 0.6); }
 
+@media (hover: hover) and (pointer: fine) {
+  .dock-main:hover img { rotate: 90deg; }
+  .dock-side:hover { background: rgb(255 255 255 / 0.1); }
+}
+.dock-main:active, .dock-side:active { transform: scale(0.97); }
+
+/* In dark mode the dock lifts off the page instead of disappearing into it. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .dock { background: #2A2A2F; }
+}
+:root[data-theme="dark"] .dock { background: #2A2A2F; }
+
+/* ---------- errors -------------------------------------------------------- */
+
+.hint:empty { display: none; }
 .hint {
-  margin: 0;
-  padding-inline: var(--s1);
-  text-align: center;
-  text-wrap: pretty;
-  transition: color var(--t-tint) var(--ease-out);
-}
-
-.hint.is-error {
-  padding: var(--s2) var(--s3);
+  margin: 12px 0 0;
+  padding: 10px 14px;
   border-radius: var(--r-control);
   background: var(--danger-wash);
   color: var(--danger);
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  text-wrap: pretty;
 }
 
-/* ---------- entrance -------------------------------------------------------
-   The popup is rebuilt on every open, so its entrance runs every time. Keep
-   it to a short rise with a stagger across the grid — enough to feel alive,
-   short enough to never be waited on.                                       */
+/* ---------- entrance: the hero icon drops in, the tiles follow ------------ */
 
-/* `translate`, not `transform`: a filled animation on transform would pin it
-   and swallow the hover lift and press scale below. */
 @keyframes rise {
-  from { opacity: 0; translate: 0 6px; }
+  from { opacity: 0; translate: 0 8px; }
   to   { opacity: 1; translate: 0 0; }
 }
-.hero, .tile, .group { animation: rise 360ms var(--spring) both; }
-.tile { animation-delay: calc(30ms + var(--i, 0) * 14ms); }
-.group { animation-delay: 160ms; }
+@keyframes land {
+  from { opacity: 0; translate: 10px -16px; scale: 0.8; }
+  to   { opacity: 1; translate: 0 0; scale: 1; }
+}
+.hero-art { animation: land 620ms var(--spring-bounce) 80ms both; }
+.tile { animation: rise 420ms var(--spring) both; animation-delay: calc(60ms + var(--i, 0) * 16ms); }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero, .tile, .group { animation: none; }
-  .tile:hover .tile-icon, .hero:hover .hero-icon { transform: none; }
+  .hero-art, .tile { animation: none; }
+  .tile:hover .tile-art { animation: none; }
+  .hero:hover .hero-art, .dock-main:hover img { rotate: -10deg; scale: none; }
+  .dock-main:hover img { rotate: none; }
 }

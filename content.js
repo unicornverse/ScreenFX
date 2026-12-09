@@ -50,7 +50,7 @@
      open tab would otherwise win forever: re-injecting is a no-op, so any
      newly added effect silently does nothing until that tab is reloaded. The
      version check turns "reload every tab" into "the newest build wins". */
-  const RUNTIME = 4;
+  const RUNTIME = 5;
   const prev = window.__screenick;
   if (prev) {
     if (prev.version === RUNTIME) return;      // same build, nothing to do
@@ -528,8 +528,11 @@ vec4 voronoi(vec2 p) { vec2 n = floor(p), f = fract(p), mg, mr; float md = 8.0;
     return true;
   }
 
+  /* Run fn when the overlay is torn down (release a GL context, etc). */
+  const cleanup = (fn) => { cleanups.push(fn); };
+
   const kit = {
-    R, SPRING, SPRING_MS, rand, rint, pick, clamp, svgFrom, el, div, later, listen, loop,
+    R, SPRING, SPRING_MS, rand, rint, pick, clamp, svgFrom, el, div, later, listen, loop, cleanup,
     canvasLayer, envelope, easeOut3, easeIn2, shake, breathe, pageLuminance, gl, lockScroll, blocks
   };
 

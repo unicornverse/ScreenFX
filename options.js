@@ -5,11 +5,16 @@
  * worker owns the alarms — this page only writes chrome.storage.sync, and
  * background.js rebuilds every alarm when it sees the change. One source of
  * truth, and a schedule synced from another device schedules itself.
+ *
+ * Tab access (the optional <all_urls> grant schedules need) is asked for at
+ * the moment it is needed: on the click that books a schedule. There is no
+ * separate switch to discover first.
  * ========================================================================== */
 
-/* global SFX_EFFECTS, SFX_RANDOM, SFX_DURATIONS, SFX_FILES, sfxIcon, sfxLabel, sfxCapture */
+/* global SFX_EFFECTS, SFX_RANDOM, SFX_DURATIONS, SFX_FILES, sfxIcon, sfxLabel, sfxCapture, sfxNextRun */
 
 const DURATIONS = SFX_DURATIONS;
+const ALL_URLS = { origins: ['<all_urls>'] };
 
 const THEMES = [
   { id: 'auto',  label: 'Auto' },
@@ -22,20 +27,35 @@ const DAYS = [
   { n: 4, short: 'Thu' }, { n: 5, short: 'Fri' }, { n: 6, short: 'Sat' },
   { n: 0, short: 'Sun' }
 ];
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const WEEKDAYS = [1, 2, 3, 4, 5];
+const WEEKENDS = [0, 6];
+
+const REPEATS = [
+  { value: 'once',     label: 'Once' },
+  { value: 'daily',    label: 'Every day' },
+  { value: 'weekdays', label: 'Weekdays' },
+  { value: 'weekends', label: 'Weekends' },
+  { value: 'custom',   label: 'Custom' }
+];
 
 const DEFAULTS = { duration: 6000, theme: 'auto', lastEffect: null, randomPool: null };
 
 const $ = (id) => document.getElementById(id);
 const listGroup = $('listGroup');
 const listFoot = $('listFoot');
-const emptyState = $('emptyState');
 const toastEl = $('toast');
 
 let settings = { ...DEFAULTS };
 let schedules = [];
-let newDays = [...WEEKDAYS];
+let granted = false;
 let toastTimer = null;
+
+// the composer's state
+let pickEffect = SFX_EFFECTS[0].id;
+let repeat = 'once';
+let customDays = [...WEEKDAYS];
+let quickAt = null;            // exact time from an "In N min" button
 
 /* ---------- storage ------------------------------------------------------- */
 
@@ -95,12 +115,16 @@ function buildSegment(root, items, initial, onPick) {
     if (!animate) { thumb.style.transition = 'none'; void thumb.offsetWidth; }
     thumb.style.width = active.offsetWidth + 'px';
     thumb.style.height = active.offsetHeight + 'px';
-    thumb.style.transform = `translateX(${active.offsetLeft - 2}px)`;
+    thumb.style.transform = `translateX(${active.offsetLeft}px)`;
     if (!animate) requestAnimationFrame(() => { thumb.style.transition = ''; });
   }
 
   function set(value, { notify = true } = {}) {
-    opts.forEach((o) => o.setAttribute('aria-checked', String(o.dataset.value === String(value))));
+    opts.forEach((o) => {
+      const on = o.dataset.value === String(value);
+      o.setAttribute('aria-checked', String(on));
+      o.tabIndex = on ? 0 : -1;
+    });
     move();
     if (notify) onPick(value);
   }
@@ -120,36 +144,16 @@ function buildSegment(root, items, initial, onPick) {
     next.focus();
   });
 
+  opts.forEach((o) => { o.tabIndex = o.getAttribute('aria-checked') === 'true' ? 0 : -1; });
   window.addEventListener('resize', () => move(false));
-  return { move };
+  return { move, set };
 }
 
-/* ---------- schedule list -------------------------------------------------- */
+/* ---------- labels ---------------------------------------------------------- */
 
-function dayLabel(days) {
-  if (!days || days.length === 7) return 'Every day';
-  if (days.length === 5 && WEEKDAYS.every((d) => days.includes(d))) return 'Weekdays';
-  if (days.length === 2 && days.includes(0) && days.includes(6)) return 'Weekends';
-  return DAYS.filter((d) => days.includes(d.n)).map((d) => d.short).join(', ');
-}
-
-/** The footnote under the list is the one place worth spending on status:
- *  when the next effect actually fires, or that nothing is booked yet. */
-async function showNextRun() {
-  if (!schedules.length) {
-    listFoot.textContent = '';
-    return;
-  }
-  try {
-    const when = await chrome.runtime.sendMessage({ type: 'NEXT_RUN' });
-    listFoot.textContent = when
-      ? 'Next ' + new Date(when).toLocaleString([], {
-          weekday: 'long', hour: 'numeric', minute: '2-digit'
-        })
-      : 'Every schedule is turned off.';
-  } catch {
-    listFoot.textContent = '';
-  }
+/** The pastel an effect wears (Surprise me has its own). */
+function tintOf(id) {
+  return (SFX_EFFECTS.find((e) => e.id === id) || SFX_RANDOM).tint;
 }
 
 function timeLabel(hhmm) {
@@ -159,43 +163,97 @@ function timeLabel(hhmm) {
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+function dayLabel(days) {
+  if (!days || days.length === 7) return 'Every day';
+  if (days.length === 5 && WEEKDAYS.every((d) => days.includes(d))) return 'Weekdays';
+  if (days.length === 2 && WEEKENDS.every((d) => days.includes(d))) return 'Weekends';
+  return DAYS.filter((d) => days.includes(d.n)).map((d) => d.short).join(', ');
+}
+
+/** "today", "tomorrow" or a weekday, for a timestamp within the next week. */
+function whenLabel(ts) {
+  const d = new Date(ts);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diff = Math.round((new Date(d).setHours(0, 0, 0, 0) - today) / 86400000);
+  if (diff === 0) return 'today';
+  if (diff === 1) return 'tomorrow';
+  return d.toLocaleDateString([], { weekday: 'long' });
+}
+
+/** What the list says under each schedule. */
+function scheduleNote(s) {
+  const next = sfxNextRun(s);
+  if (s.at) return next ? `Once, ${whenLabel(next)}` : 'Missed, Chrome was closed';
+  if (!s.enabled || !next) return dayLabel(s.days);
+  return `${dayLabel(s.days)}, next ${whenLabel(next)}`;
+}
+
+/* ---------- schedule list -------------------------------------------------- */
+
+/** The footnote under the list: when the next effect actually fires. */
+function showNextRun() {
+  const next = schedules
+    .filter((s) => s.enabled)
+    .map((s) => sfxNextRun(s))
+    .filter(Boolean)
+    .sort((a, b) => a - b)[0];
+  listFoot.textContent = next
+    ? `Next one goes off ${whenLabel(next)} at ${new Date(next).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+    : 'Every schedule is turned off.';
+}
+
+function sortSchedules() {
+  const key = (s) => sfxNextRun(s) || Infinity;
+  schedules.sort((a, b) => key(a) - key(b) || a.time.localeCompare(b.time));
+}
+
 function render({ newId } = {}) {
   listGroup.textContent = '';
-  listGroup.hidden = schedules.length === 0;
-  emptyState.hidden = schedules.length > 0;
+  $('booked').hidden = schedules.length === 0;
+  showAccess();
+  if (!schedules.length) return;
   showNextRun();
 
   schedules.forEach((s) => {
     const row = document.createElement('div');
-    row.className = 'row' + (s.id === newId ? ' is-new' : '');
+    const missed = s.at && !sfxNextRun(s);
+    row.className = 'row sched' + (s.id === newId ? ' is-new' : '');
+    row.style.setProperty('--tint', tintOf(s.effect));
     row.dataset.id = s.id;
-    row.dataset.enabled = String(!!s.enabled);
+    row.dataset.enabled = String(!!s.enabled && !missed);
 
     row.innerHTML = `
-      <img class="item-icon" src="${sfxIcon(SFX_EFFECTS.some((e) => e.id === s.effect) ? s.effect : 'random')}" width="30" height="30" alt="">
+      <img class="fx-img item-art" src="${sfxIcon(s.effect)}" width="56" height="56" alt="">
       <span class="item-time">${timeLabel(s.time)}</span>
       <span class="item-main">
-        <span class="item-effect">${sfxLabel(s.effect)}</span>
-        <span class="item-days">${dayLabel(s.days)}</span>
+        <span class="item-effect"></span>
+        <span class="item-days"></span>
       </span>
       <span class="item-actions">
-        <button class="icon-btn" type="button" data-act="preview"
-                aria-label="Preview ${sfxLabel(s.effect)}">
+        <button class="icon-btn" type="button" data-act="preview">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5.2 3.6 12.2 8l-7 4.4z"/>
           </svg>
         </button>
-        <button class="icon-btn is-danger" type="button" data-act="delete"
-                aria-label="Delete the ${timeLabel(s.time)} schedule">
+        <button class="icon-btn is-danger" type="button" data-act="delete">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 4.6h10M6.4 4.6V3.2h3.2v1.4M4.7 4.6l.6 7.6h5.4l.6-7.6"/>
           </svg>
         </button>
-        <button class="switch" type="button" role="switch" aria-checked="${!!s.enabled}"
-                aria-label="Enable the ${timeLabel(s.time)} schedule"><span class="switch-thumb"></span></button>
+        ${missed ? '' : `<button class="switch" type="button" role="switch" aria-checked="${!!s.enabled}"><span class="switch-thumb"></span></button>`}
       </span>`;
+
+    const name = sfxLabel(s.effect);
+    const at = timeLabel(s.time);
+    row.querySelector('.item-effect').textContent = name;
+    row.querySelector('.item-days').textContent = scheduleNote(s);
+    row.querySelector('[data-act="preview"]').setAttribute('aria-label', `Preview ${name}`);
+    row.querySelector('[data-act="delete"]').setAttribute('aria-label', `Delete the ${at} schedule`);
+    const sw = row.querySelector('.switch');
+    if (sw) sw.setAttribute('aria-label', `Turn on the ${at} schedule`);
 
     listGroup.appendChild(row);
   });
@@ -212,8 +270,10 @@ listGroup.addEventListener('click', async (e) => {
     schedule.enabled = !schedule.enabled;
     sw.setAttribute('aria-checked', String(schedule.enabled));
     row.dataset.enabled = String(schedule.enabled);
+    row.querySelector('.item-days').textContent = scheduleNote(schedule);
     await saveSchedules();
     showNextRun();
+    showAccess();
     toast(schedule.enabled ? 'Schedule turned on.' : 'Schedule turned off.');
     return;
   }
@@ -235,17 +295,94 @@ listGroup.addEventListener('click', async (e) => {
   }
 });
 
-/* ---------- add form ------------------------------------------------------- */
+/* ---------- composer ------------------------------------------------------- */
 
-function buildAddForm() {
-  const select = $('addEffect');
-  [SFX_RANDOM, ...SFX_EFFECTS].forEach(({ id, label }) => {
-    const opt = document.createElement('option');
-    opt.value = id;
-    opt.textContent = label;
-    select.appendChild(opt);
+const pad = (n) => String(n).padStart(2, '0');
+
+function composerDays() {
+  return { daily: ALL_DAYS, weekdays: WEEKDAYS, weekends: WEEKENDS, custom: customDays }[repeat] || [];
+}
+
+/** The line beside the button says what will happen when it is clicked. */
+function showAddNote() {
+  const time = $('addTime').value;
+  let when = '';
+  if (time) {
+    if (repeat === 'once') {
+      const at = quickAt || sfxNextRun({ time, days: ALL_DAYS });
+      when = `${sfxLabel(pickEffect)} plays ${whenLabel(at)} at ${timeLabel(time)}.`;
+    } else {
+      const days = composerDays();
+      when = days.length
+        ? `${sfxLabel(pickEffect)} plays at ${timeLabel(time)}, ${repeat === 'custom' ? 'on ' + dayLabel(days) : dayLabel(days).toLowerCase()}.`
+        : 'Pick at least one day.';
+    }
+  }
+  $('addNote').textContent = granted || !when
+    ? when
+    : `${when} Chrome will ask to let Screenick play on your tabs.`;
+}
+
+function buildComposer() {
+  // effect chips: a radiogroup, so arrows move and Tab skips past it
+  const chips = $('addEffect');
+  [...SFX_EFFECTS, SFX_RANDOM].forEach((fx) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.dataset.id = fx.id;
+    b.setAttribute('role', 'radio');
+    b.innerHTML = `<img class="fx-img" src="${sfxIcon(fx.id)}" width="24" height="24" alt=""><span></span>`;
+    b.querySelector('span').textContent = fx.label;
+    chips.appendChild(b);
   });
-  select.addEventListener('change', () => { $('addIcon').src = sfxIcon(select.value); });
+  const chipEls = [...chips.querySelectorAll('.chip')];
+  const pick = (id) => {
+    pickEffect = id;
+    chipEls.forEach((c) => {
+      const on = c.dataset.id === id;
+      c.setAttribute('aria-checked', String(on));
+      c.tabIndex = on ? 0 : -1;
+    });
+    showAddNote();
+  };
+  pick(pickEffect);
+  chips.addEventListener('click', (e) => {
+    const c = e.target.closest('.chip');
+    if (c) pick(c.dataset.id);
+  });
+  chips.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const from = chipEls.findIndex((c) => c.dataset.id === pickEffect);
+    const next = chipEls[(from + step + chipEls.length) % chipEls.length];
+    pick(next.dataset.id);
+    next.focus();
+  });
+
+  // time: the next round quarter hour, so the default is always in the future
+  const soon = new Date(Date.now() + 15 * 60000);
+  soon.setMinutes(Math.ceil(soon.getMinutes() / 15) * 15, 0, 0);
+  $('addTime').value = `${pad(soon.getHours())}:${pad(soon.getMinutes())}`;
+  $('addTime').addEventListener('input', () => { quickAt = null; showAddNote(); });
+
+  $('quick').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-in]');
+    if (!b) return;
+    quickAt = Date.now() + Number(b.dataset.in) * 60000;
+    const d = new Date(quickAt);
+    $('addTime').value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    repeatSeg.set('once');
+  });
+
+  // repeat
+  const repeatSeg = buildSegment($('repeat'), REPEATS, repeat, (value) => {
+    repeat = value;
+    if (value !== 'once') quickAt = null;
+    $('addDays').hidden = value !== 'custom';
+    showAddNote();
+  });
 
   const dayWrap = $('addDays');
   DAYS.forEach((d) => {
@@ -254,85 +391,102 @@ function buildAddForm() {
     b.className = 'day';
     b.dataset.day = d.n;
     b.textContent = d.short;
-    b.setAttribute('aria-pressed', String(newDays.includes(d.n)));
+    b.setAttribute('aria-pressed', String(customDays.includes(d.n)));
     dayWrap.appendChild(b);
   });
-
   dayWrap.addEventListener('click', (e) => {
     const b = e.target.closest('.day');
     if (!b) return;
     const n = Number(b.dataset.day);
     const on = b.getAttribute('aria-pressed') !== 'true';
     b.setAttribute('aria-pressed', String(on));
-    newDays = on ? [...newDays, n] : newDays.filter((d) => d !== n);
+    customDays = on ? [...customDays, n] : customDays.filter((d) => d !== n);
+    showAddNote();
   });
+
+  return repeatSeg;
 }
 
 $('addSubmit').addEventListener('click', async () => {
   const time = $('addTime').value;
+  const days = composerDays();
   if (!time) return toast('Choose a time for the schedule.', 'error');
-  if (!newDays.length) return toast('Choose at least one day to repeat on.', 'error');
+  if (repeat !== 'once' && !days.length) return toast('Choose at least one day to repeat on.', 'error');
+
+  // Ask for tab access on this click: permissions.request() needs the user
+  // gesture, so nothing may be awaited before it. Already granted resolves
+  // at once without a prompt.
+  const access = chrome.permissions.request(ALL_URLS).catch(() => false);
 
   const schedule = {
     id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).slice(0, 12),
-    effect: $('addEffect').value,
+    effect: pickEffect,
     time,
-    days: [...newDays].sort(),
-    duration: null,          // null = follow Time on screen above
+    days: repeat === 'once' ? [] : [...days].sort(),
+    duration: null,          // null = follow Time on screen
     enabled: true
   };
+  if (repeat === 'once') schedule.at = quickAt || sfxNextRun({ time, days: ALL_DAYS });
 
-  schedules = [...schedules, schedule].sort((a, b) => a.time.localeCompare(b.time));
+  granted = await access;
+  schedules = [...schedules, schedule];
+  sortSchedules();
   await saveSchedules();
+  quickAt = null;
   render({ newId: schedule.id });
+  showAddNote();
 
-  const granted = await hasPermission();
   toast(granted
-    ? `${sfxLabel(schedule.effect)} added at ${timeLabel(time)}.`
-    : 'Schedule added. Turn on Allow scheduled effects so it can play.');
+    ? `Scheduled ${sfxLabel(schedule.effect)} for ${timeLabel(time)}.`
+    : 'Saved, but it can’t play until you allow tab access.', granted ? undefined : 'error');
 });
 
-/* ---------- permission ----------------------------------------------------- */
+/* ---------- tab access ----------------------------------------------------- */
 
 async function hasPermission() {
   try {
-    return await chrome.runtime.sendMessage({ type: 'HAS_SCHEDULE_PERMISSION' });
+    return await chrome.permissions.contains(ALL_URLS);
   } catch {
     return false;
   }
 }
 
-function showPermission(granted) {
-  $('permSwitch').setAttribute('aria-checked', String(granted));
-  $('permState').textContent = granted ? 'On' : 'Off';
+/** Ask only when it matters: a banner while something booked can't play,
+ *  and a quiet way to take access back once it is on. */
+function showAccess() {
+  const live = schedules.some((s) => s.enabled && sfxNextRun(s));
+  $('accessNotice').hidden = granted || !live;
+  $('accessFoot').hidden = !granted;
 }
 
-$('permSwitch').addEventListener('click', async (e) => {
-  const on = e.currentTarget.getAttribute('aria-checked') === 'true';
-  // The click gesture survives exactly one sendMessage hop, and the service
-  // worker calls permissions.request() as its first statement. Nothing may be
-  // awaited on this side before the message goes out.
-  const ok = await chrome.runtime.sendMessage({
-    type: on ? 'DROP_SCHEDULE_PERMISSION' : 'REQUEST_SCHEDULE_PERMISSION'
-  });
+$('allowAccess').addEventListener('click', async () => {
+  granted = await chrome.permissions.request(ALL_URLS).catch(() => false);
+  showAccess();
+  showAddNote();
+  if (granted) toast('Schedules can play now.');
+});
 
-  if (on) {
-    showPermission(!ok);
-    if (ok) toast('Scheduled effects turned off.');
-  } else {
-    showPermission(ok);
-    toast(ok ? 'Scheduled effects turned on.' : 'Permission declined, so schedules will not play.',
-      ok ? undefined : 'error');
+$('revokeAccess').addEventListener('click', async () => {
+  const removed = await chrome.permissions.remove(ALL_URLS).catch(() => false);
+  if (removed) {
+    granted = false;
+    showAccess();
+    showAddNote();
+    toast('Tab access turned off. Schedules won’t play.');
   }
 });
 
+// Granted or revoked from chrome://extensions too.
+chrome.permissions.onAdded.addListener(async () => { granted = await hasPermission(); showAccess(); showAddNote(); });
+chrome.permissions.onRemoved.addListener(async () => { granted = await hasPermission(); showAccess(); showAddNote(); });
+
 /* ---------- effect gallery ------------------------------------------------- *
- * One card per effect: click the icon to preview it on this tab, flip the
- * switch to keep it out of Surprise me and random schedules. The pool is
+ * One pastel card per effect: Preview plays it on this tab, and the switch
+ * keeps it out of Surprise me and random schedules. The pool is
  * stored as an explicit list, or null for "everything" — so an effect added
  * in a later version joins the mix instead of silently being left out.     */
 
-const PLAY_GLYPH = `<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M5 3.4v9.2a.6.6 0 0 0 .9.5l7.3-4.6a.6.6 0 0 0 0-1L5.9 2.9a.6.6 0 0 0-.9.5Z"/></svg>`;
+const PLAY_GLYPH = `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M5 3.4v9.2a.6.6 0 0 0 .9.5l7.3-4.6a.6.6 0 0 0 0-1L5.9 2.9a.6.6 0 0 0-.9.5Z"/></svg>`;
 
 function poolSet() {
   const all = SFX_EFFECTS.map((e) => e.id);
@@ -357,15 +511,21 @@ function buildGallery() {
     card.className = 'fx-card';
     card.dataset.id = fx.id;
     card.dataset.on = String(on.has(fx.id));
+    card.style.setProperty('--tint', fx.tint);
     card.innerHTML = `
-      <button class="fx-icon-btn" type="button" data-act="preview" aria-label="Preview ${fx.label}" title="Preview">
-        <img src="${sfxIcon(fx.id)}" alt="">
-        <span class="fx-play">${PLAY_GLYPH}</span>
+      <button class="fx-icon-btn" type="button" data-act="preview" tabindex="-1" aria-hidden="true">
+        <img class="fx-img fx-art" src="${sfxIcon(fx.id)}" width="84" height="84" alt="">
       </button>
-      <h3 class="fx-name">${fx.label}</h3>
-      <p class="fx-blurb">${fx.blurb}</p>
-      <button class="switch" type="button" role="switch" aria-checked="${on.has(fx.id)}"
-              aria-label="Include ${fx.label} in Surprise me"><span class="switch-thumb"></span></button>`;
+      <h3 class="fx-name"></h3>
+      <p class="fx-blurb"></p>
+      <div class="fx-foot">
+        <button class="switch" type="button" role="switch" aria-checked="${on.has(fx.id)}"><span class="switch-thumb"></span></button>
+        <button class="fx-preview" type="button" data-act="preview">${PLAY_GLYPH}Preview</button>
+      </div>`;
+    card.querySelector('.fx-name').textContent = fx.label;
+    card.querySelector('.fx-blurb').textContent = fx.blurb;
+    card.querySelector('.fx-preview').setAttribute('aria-label', `Preview ${fx.label}`);
+    card.querySelector('.switch').setAttribute('aria-label', `Include ${fx.label} in Surprise me`);
     grid.appendChild(card);
   });
   showPoolCount();
@@ -440,8 +600,8 @@ async function preview(effect, duration) {
   if (!ok) toast('Unable to play that preview.', 'error');
   else if (!snapshotSeen) {
     // Chrome only lets an extension screenshot a tab after a toolbar click
-    // (or with the schedule permission), so a preview here can't act on a
-    // real page. Say so once rather than let it look like the whole effect.
+    // (or with tab access), so a preview here can't act on a real page. Say
+    // so once rather than let it look like the whole effect.
     snapshotSeen = true;
     toast('Simplified preview. Play it from the toolbar on any website to see it act on the page.');
   }
@@ -452,7 +612,7 @@ async function preview(effect, duration) {
 function watchSections() {
   const links = [...document.querySelectorAll('.tab')];
   const mark = (id) => links.forEach((a) => a.setAttribute('aria-current', String(a.hash === '#' + id)));
-  mark('playback');
+  mark(location.hash.slice(1) || 'schedules');
   if (!('IntersectionObserver' in window)) return;
   const io = new IntersectionObserver((entries) => {
     const vis = entries.filter((en) => en.isIntersecting)
@@ -480,6 +640,7 @@ function toast(text, tone) {
 
 (async function init() {
   await load();
+  granted = await hasPermission();
 
   if (settings.theme && settings.theme !== 'auto') {
     document.documentElement.dataset.theme = settings.theme;
@@ -506,20 +667,22 @@ function toast(text, tone) {
     }
   );
 
-  buildAddForm();
+  const repeatSeg = buildComposer();
   buildGallery();
   watchSections();
+  sortSchedules();
   render();
+  showAddNote();
 
   const v = chrome.runtime.getManifest().version;
   $('version').textContent = 'v' + v;
-  $('colophon').textContent = `Screenick ${v} · ${SFX_EFFECTS.length} effects · nothing leaves your browser`;
-  showPermission(await hasPermission());
+  $('colophon').textContent = `Screenick ${v}. ${SFX_EFFECTS.length} effects. Nothing leaves your browser.`;
 
   // Two frames: one for layout, one for font metrics to settle, so each thumb
   // measures its option at its final width.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     durSeg.move(false);
     themeSeg.move(false);
+    repeatSeg.move(false);
   }));
 })();

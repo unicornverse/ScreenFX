@@ -1,7 +1,7 @@
 /* ============================================================================
  * Screenick popup
  * ----------------------------------------------------------------------------
- * Renders the effect grid from effects.js, owns the duration setting, and
+ * Renders the featured effect and the tiles from effects.js, owns the duration setting, and
  * injects content.js into the active tab on click.
  * ========================================================================== */
 
@@ -26,27 +26,46 @@ let busy = false;
  * The popup is rebuilt every time it opens, so first paint must not wait on
  * anything. Draw with the defaults, correct once storage answers.            */
 
-SFX_EFFECTS.forEach((fx, i) => {
+// The first effect is featured on its own card; the rest form the list.
+const [featured, ...rest] = SFX_EFFECTS;
+const feature = document.getElementById('feature');
+feature.dataset.fx = featured.id;
+feature.setAttribute('aria-keyshortcuts', SFX_KEYS[0]);
+document.getElementById('featureTitle').textContent = featured.label;
+document.getElementById('featureSub').textContent = featured.blurb;
+document.getElementById('featureArt').src = sfxIcon(featured.id);
+feature.style.setProperty('--tint', featured.tint);
+
+const list = document.getElementById('list');
+rest.forEach((fx, n) => {
+  const key = SFX_KEYS[n + 1];
   const tile = document.createElement('button');
   tile.type = 'button';
-  tile.className = 'tile';
+  tile.className = 'tile pick';
   tile.dataset.fx = fx.id;
   tile.title = fx.blurb;
-  tile.style.setProperty('--i', i);
-  const key = SFX_KEYS[i];
+  tile.style.setProperty('--i', n);
+  tile.style.setProperty('--tint', fx.tint);
   if (key) tile.setAttribute('aria-keyshortcuts', key);
 
   const img = document.createElement('img');
-  img.className = 'tile-icon';
+  img.className = 'fx-img tile-art';
   img.src = sfxIcon(fx.id);
   img.alt = '';
-  img.width = img.height = 42;
+  img.width = img.height = 48;
 
   const label = document.createElement('span');
   label.className = 'tile-label';
   label.textContent = fx.label;
-
   tile.append(img, label);
+
+  if (fx.isNew) {
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = 'New';
+    badge.setAttribute('aria-hidden', 'true');
+    tile.appendChild(badge);
+  }
   if (key) {
     const k = document.createElement('kbd');
     k.className = 'key';
@@ -54,10 +73,10 @@ SFX_EFFECTS.forEach((fx, i) => {
     k.textContent = key;
     tile.appendChild(k);
   }
-  grid.appendChild(tile);
+  list.appendChild(tile);
 });
 
-const tiles = [...grid.querySelectorAll('.tile')];
+const tiles = [...grid.querySelectorAll('.pick')];
 
 SFX_DURATIONS.forEach((d) => {
   const opt = document.createElement('button');
@@ -85,7 +104,7 @@ function moveThumb(animate = true) {
   }
   thumb.style.width = active.offsetWidth + 'px';
   thumb.style.height = active.offsetHeight + 'px';
-  thumb.style.transform = `translateX(${active.offsetLeft - 2}px)`;
+  thumb.style.transform = `translateX(${active.offsetLeft}px)`;
   if (!animate) requestAnimationFrame(() => { thumb.style.transition = ''; });
 }
 
@@ -102,8 +121,7 @@ function setDuration(ms, { persist = true, animate = true } = {}) {
 }
 
 function updateSub() {
-  const d = SFX_DURATIONS.find((x) => x.ms === duration);
-  sub.textContent = `${SFX_EFFECTS.length} effects · ${d ? d.label : duration / 1000 + 's'} each`;
+  sub.textContent = `${SFX_EFFECTS.length} pranks for this tab`;
 }
 
 seg.addEventListener('click', (e) => {
@@ -155,10 +173,10 @@ async function restore() {
     if (!pool.length || pool.length === SFX_EFFECTS.length) pool = null;
   }
   heroSub.textContent = pool
-    ? `A random pick from your ${pool.length} favourites`
-    : 'A random effect from all ' + SFX_EFFECTS.length;
+    ? `From your ${pool.length} favourites`
+    : `Any of the ${SFX_EFFECTS.length} pranks`;
   if (settings.lastEffect && settings.lastEffect !== 'random' && !pool) {
-    heroSub.textContent += ` · last: ${sfxLabel(settings.lastEffect)}`;
+    heroSub.textContent = `Last time: ${sfxLabel(settings.lastEffect)}`;
   }
 }
 
@@ -166,12 +184,12 @@ async function showNextRun() {
   try {
     const when = await chrome.runtime.sendMessage({ type: 'NEXT_RUN' });
     nextRun.textContent = when
-      ? 'Next ' + new Date(when).toLocaleString([], {
+      ? new Date(when).toLocaleString([], {
           weekday: 'short', hour: 'numeric', minute: '2-digit'
         })
-      : 'Book an effect for later';
+      : 'Set a time';
   } catch {
-    nextRun.textContent = 'Book an effect for later';
+    nextRun.textContent = 'Set a time';
   }
 }
 
@@ -179,7 +197,6 @@ async function showNextRun() {
 
 function fail(text) {
   hint.textContent = text;
-  hint.classList.add('is-error');
   live.textContent = text;
   tiles.forEach((t) => t.classList.remove('is-playing'));
   busy = false;
@@ -215,13 +232,17 @@ async function play(id) {
 }
 
 grid.addEventListener('click', (e) => {
-  const tile = e.target.closest('.tile');
+  const tile = e.target.closest('.pick');
   if (tile) play(tile.dataset.fx);
 });
 
 document.getElementById('surprise').addEventListener('click', () => play(SFX_RANDOM.id));
 document.getElementById('openOptions').addEventListener('click', openSettings);
-document.getElementById('schedulesRow').addEventListener('click', openSettings);
+document.getElementById('schedulesRow').addEventListener('click', async () => {
+  // straight to the schedule composer, not the top of settings
+  await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#schedules') });
+  window.close();
+});
 
 async function openSettings() {
   // openOptionsPage resolves once the tab is actually opening. Closing the
@@ -254,14 +275,18 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  // Arrow keys walk the grid, but only when focus is in it — the duration
-  // radiogroup handles its own arrows.
+  // Arrow keys walk the effects, but only when focus is in them — the
+  // duration radiogroup handles its own arrows. tiles[0] is the featured
+  // card spanning the width; the tiles below it are four columns.
   const from = tiles.indexOf(document.activeElement);
   if (from < 0) return;
-  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[e.key];
-  if (!step) return;
+  let to;
+  if (e.key === 'ArrowRight') to = from + 1;
+  else if (e.key === 'ArrowLeft') to = from - 1;
+  else if (e.key === 'ArrowDown') to = from === 0 ? 1 : from + 4;
+  else if (e.key === 'ArrowUp') to = from <= 4 ? 0 : from - 4;
+  else return;
   e.preventDefault();
-  const to = from + step;
   if (to >= 0 && to < tiles.length) tiles[to].focus();
 });
 

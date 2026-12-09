@@ -4,7 +4,7 @@
  * Owns three things the popup cannot:
  *   1. scheduled effects (chrome.alarms)
  *   2. the keyboard shortcut (a real user gesture, so activeTab applies)
- *   3. the optional <all_urls> grant that scheduled effects need
+ *   3. telling the popup when the next scheduled effect fires
  *
  * Service workers are ephemeral — they are torn down after ~30s idle. So:
  *   - every listener is registered synchronously at the top level, or Chrome
@@ -15,8 +15,8 @@
  *     worker and the schedule would silently never fire
  * ========================================================================== */
 
-/* global sfxPlayInTab */
-importScripts('effects.js');   // SFX_FILES, sfxCapture, sfxPlayInTab
+/* global sfxPlayInTab, sfxNextRun */
+importScripts('effects.js');   // SFX_FILES, sfxCapture, sfxPlayInTab, sfxNextRun
 
 const ALARM_PREFIX = 'sfx:';
 const ALL_URLS = { origins: ['<all_urls>'] };
@@ -66,28 +66,7 @@ async function getSchedules() {
 
 /* ---------- scheduling --------------------------------------------------- */
 
-/**
- * Next wall-clock time this schedule should fire, or null if it never will.
- * Walks forward day by day so DST shifts and "later today vs tomorrow" both
- * fall out of the same loop rather than needing special cases.
- */
-function nextOccurrence(schedule, from = Date.now()) {
-  const [hh, mm] = String(schedule.time || '').split(':').map(Number);
-  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
-
-  const days = Array.isArray(schedule.days) && schedule.days.length
-    ? schedule.days
-    : [0, 1, 2, 3, 4, 5, 6];
-
-  for (let add = 0; add <= 7; add++) {
-    const d = new Date(from);
-    d.setDate(d.getDate() + add);
-    d.setHours(hh, mm, 0, 0);
-    if (d.getTime() <= from) continue;
-    if (days.includes(d.getDay())) return d.getTime();
-  }
-  return null;
-}
+/* Next firing time: sfxNextRun() in effects.js, shared with the settings page. */
 
 /** Rebuild every alarm from storage. Cheap, and the only way to stay correct
  *  after an edit, a delete, a browser restart, or a sync from another device. */
@@ -97,7 +76,7 @@ async function syncAlarms() {
 
   for (const s of schedules) {
     if (!s.enabled) continue;
-    const when = nextOccurrence(s);
+    const when = sfxNextRun(s);
     if (when) chrome.alarms.create(ALARM_PREFIX + s.id, { when });
   }
 }
@@ -147,9 +126,16 @@ async function handleAlarm(alarm) {
   await fireOnActiveTab(RETIRED[schedule.effect] || schedule.effect,
     schedule.duration || settings.duration, true, settings.randomPool);
 
+  // A one-off schedule is done once it has played: drop it (the storage
+  // change rebuilds the alarms).
+  if (schedule.at) {
+    await chrome.storage.sync.set({ schedules: schedules.filter((s) => s.id !== id) });
+    return;
+  }
+
   // Re-arm immediately. A repeating alarm cannot express "09:00 on Mon/Wed",
   // so each firing schedules its own successor.
-  const when = nextOccurrence(schedule);
+  const when = sfxNextRun(schedule);
   if (when) chrome.alarms.create(alarm.name, { when });
 }
 
@@ -205,30 +191,14 @@ async function handleCommand(command) {
 /* ---------- messages ----------------------------------------------------- */
 
 function handleMessage(message, sender, sendResponse) {
-  // chrome.permissions.request() must be the FIRST thing this listener does.
-  // The click gesture survives exactly one sendMessage hop; any await before
-  // the call burns it and Chrome throws "must be called during a user gesture".
-  if (message && message.type === 'REQUEST_SCHEDULE_PERMISSION') {
-    chrome.permissions.request(ALL_URLS).then(sendResponse).catch(() => sendResponse(false));
-    return true;
-  }
-
-  if (message && message.type === 'DROP_SCHEDULE_PERMISSION') {
-    chrome.permissions.remove(ALL_URLS).then(sendResponse).catch(() => sendResponse(false));
-    return true;
-  }
-
-  if (message && message.type === 'HAS_SCHEDULE_PERMISSION') {
-    chrome.permissions.contains(ALL_URLS).then(sendResponse).catch(() => sendResponse(false));
-    return true;
-  }
-
+  // Tab access for schedules is requested and dropped by the settings page
+  // itself, on the click (chrome.permissions is available there).
   if (message && message.type === 'NEXT_RUN') {
     (async () => {
       const schedules = await getSchedules();
       const next = schedules
         .filter((s) => s.enabled)
-        .map((s) => nextOccurrence(s))
+        .map((s) => sfxNextRun(s))
         .filter(Boolean)
         .sort((a, b) => a - b)[0];
       sendResponse(next || null);

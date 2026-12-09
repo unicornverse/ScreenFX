@@ -1,6 +1,6 @@
 # Screenick
 
-A "click when bored" Chrome extension. Hit the toolbar icon, pick one of twelve effects, and
+A "click when bored" Chrome extension. Hit the toolbar icon, pick one of thirteen effects, and
 a full-screen animation plays over whatever tab you're on, then cleans itself up. You
 choose how long it lasts, and you can book one in advance so it ambushes you at 4pm on a
 Tuesday.
@@ -25,18 +25,19 @@ popup says so under the grid instead of failing silently.
 
 | Key | Effect | What happens to the real page |
 |-----|--------|-------------------------------|
-| 1 | Prison bars | Rusted, brushed-steel bars (Fresnel metal shading) drop under gravity and bounce. They cast shadows and ambient occlusion onto the page and reflect it in their rims |
-| 2 | Screen crack | The fracture is rasterised once, then the page is refracted across each crack with chromatic dispersion and glints. LCD ink, driver lines and mura sit underneath |
-| 3 | Glitch | The page snapshot is re-encoded like a failing video decoder: 8×8 DCT block quantisation, datamosh along motion vectors, chroma bleed, sync tearing, a vertical roll |
-| 4 | Confetti | Andersen–Pesavento–Wang falling-plate aerodynamics (flutter and tumble). Paper lands and piles on the top edges of the page's own elements, then a gust clears it |
-| 5 | Fireworks | The page is relit for night. Each burst is a point light that illuminates the page; stars follow drag ballistics |
-| 6 | Bug invasion | Ladybirds, beetles and ants walk with a real tripod gait and follow the page's element edges. Ants follow a pheromone trail; bugs flee the pointer and squash on click |
-| 7 | Web slinger | An original masked hero swings across the page without ever stopping: lines fixed under the page's own header bar, mid-air catches, flips and dives, turns at the edges, then swings off screen |
-| 8 | Web shooter | Click anything on the page: a glob of web fluid bursts into a splat on that element, wraps its corners, then the cord is cut at the wrist and dangles |
-| 9 | Underwater | Snell refraction through dispersive waves, caustics, Beer–Lambert (Jerlov) absorption, a rising waterline with a meniscus, and lensing bubbles. Fish swim inside the water and catch the caustics; your pointer stirs ripples and scatters them. The water drains by Torricelli's law |
-| 0 | Deep freeze | Dendritic frost grows over the glass and refracts and scatters the page, so it reads on white and black alike. Snow settles on elements; wipe it with the pointer; the thaw leaves drips |
-| - | Thunderstorm | Raindrops on the glass act as lenses onto the page under an overcast relight. Stepped-leader lightning lights up the actual page |
-| = | Black hole | Schwarzschild lensing of the page (Einstein ring, shadow), a Doppler-beamed accretion disk, then a sink-vortex that spaghettifies and swallows the page before it evaporates |
+| 1 | Black hole | Schwarzschild lensing of the page (Einstein ring, shadow), a Doppler-beamed accretion disk, then a sink-vortex that spaghettifies and swallows the page before it evaporates |
+| 2 | Snap | A golden glove rises and snaps its fingers. The page is cut into ~180k cells that crumble along a noisy front, char to ash, and blow away as GPU particles with wind drag, buoyancy and turbulence. Then the dust blows back in and the page reassembles |
+| 3 | Prison bars | Rusted, brushed-steel bars (Fresnel metal shading) drop under gravity and bounce. They cast shadows and ambient occlusion onto the page and reflect it in their rims |
+| 4 | Screen crack | The fracture is rasterised once, then the page is refracted across each crack with chromatic dispersion and glints. LCD ink, driver lines and mura sit underneath |
+| 5 | Glitch | The page snapshot is re-encoded like a failing video decoder: 8×8 DCT block quantisation, datamosh along motion vectors, chroma bleed, sync tearing, a vertical roll |
+| 6 | Confetti | Andersen–Pesavento–Wang falling-plate aerodynamics (flutter and tumble). Paper lands and piles on the top edges of the page's own elements, then a gust clears it |
+| 7 | Fireworks | The page is relit for night. Each burst is a point light that illuminates the page; stars follow drag ballistics |
+| 8 | Bug invasion | Ladybirds, beetles and ants walk with a real tripod gait and follow the page's element edges. Ants follow a pheromone trail; bugs flee the pointer and squash on click |
+| 9 | Web slinger | An original masked hero swings across the page without ever stopping: lines fixed under the page's own header bar, mid-air catches, flips and dives, turns at the edges, then swings off screen |
+| 0 | Web shooter | Click anything on the page: a glob of web fluid bursts into a splat on that element, wraps its corners, then the cord is cut at the wrist and dangles |
+| - | Underwater | Snell refraction through dispersive waves, caustics, Beer–Lambert (Jerlov) absorption, a rising waterline with a meniscus, and lensing bubbles. Fish swim inside the water and catch the caustics; your pointer stirs ripples and scatters them. The water drains by Torricelli's law |
+| = | Deep freeze | Dendritic frost grows over the glass and refracts and scatters the page, so it reads on white and black alike. Snow settles on elements; wipe it with the pointer; the thaw leaves drips |
+| – | Thunderstorm | Raindrops on the glass act as lenses onto the page under an overcast relight. Stepped-leader lightning lights up the actual page |
 
 **Surprise me** (or **R** in the popup, or the keyboard shortcut) plays a random effect.
 The settings page lets you switch effects out of that mix and preview any of them.
@@ -66,7 +67,7 @@ loses its flash and flicker, and particle counts drop across the canvas effects.
 
 ## Where the effects get their behaviour
 
-All twelve are built on measured physics or on reference photography rather than on
+All thirteen are built on measured physics or on reference photography rather than on
 hand-tuned keyframes, because the details that make something read as real are exactly the
 ones intuition gets wrong:
 
@@ -142,15 +143,17 @@ background.js          service worker: alarms, keyboard shortcut, permission flo
 content.js             the injected core: overlay lifecycle, timing, kit helpers,
                        WebGL (gl + GLSL_LIB), lockScroll, blocks, play()
 fx/*.js                one module per effect, registered into the core
-theme.css              design system: OKLCH colour, spring easings, type roles,
+theme.css              design system: font, pastel/ink colour, spring easings, type roles,
                        and the shared primitives (grouped list, segmented control,
                        switch, buttons)
 effects.js             the effect catalogue (ids, labels, blurbs, key order) shared by
                        popup and settings
-popup.html/.css/.js    the toolbar popup: Surprise me, effect grid, duration, keys
-options.html/.css/.js  full-tab settings: defaults, theme, effect gallery, schedules
+popup.html/.css/.js    the toolbar popup: featured effect, effect list, Surprise me, duration, keys
+options.html/.css/.js  full-tab settings: schedules, effect gallery, defaults, theme
 icons/brand.svg        brand mark master; icon16/32/48/128.png are rendered from it
-icons/fx/<id>.svg      one app-icon style tile per effect, plus random.svg
+fonts/                 Plus Jakarta Sans (variable, latin) and its SIL OFL licence
+icons/fx/<id>.png      clay sticker icon per effect (192px), plus random, schedule,
+                       settings; snap-gauntlet.webp is the hand the snap effect raises
 tools/make-icons.mjs   regenerates the PNGs (npm install && npm run icons)
 ```
 
@@ -264,8 +267,9 @@ function myEffect(stage, css, ctx) {
 
 2. Register it in the `EFFECTS` object in `content.js` and bump `RUNTIME`.
 
-3. Add `{ id, label, blurb }` to `SFX_EFFECTS` in `effects.js`, and a 64×64 icon at
-   `icons/fx/<id>.svg` in the same style as the others. Popup grid, keys, settings
+3. Add `{ id, tint, label, blurb }` to `SFX_EFFECTS` in `effects.js` (`tint` is the
+   effect's pastel card colour), and a 192×192 transparent
+   clay-style icon at `icons/fx/<id>.png` to match the others. Popup tiles, keys, settings
    gallery and schedule picker all follow from that.
 
 ## Regenerating the icons
