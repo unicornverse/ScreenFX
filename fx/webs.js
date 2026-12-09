@@ -335,6 +335,8 @@
     visor: ['#9AA3B0', '#E6EBF1', '#FFFFFF']
   };
   const L2 = [-0.6, -0.8];
+  const INK = '#140A0D';          // cartoon outline
+  const HEAD = 1.7;               // chibi: a big head on a small body
 
   function capsulePath(g, ax, ay, bx, by, ra, rb) {
     const dx = bx - ax, dy = by - ay;
@@ -356,11 +358,15 @@
     if (nx * L2[0] + ny * L2[1] < 0) { nx = -nx; ny = -ny; }
     const mx = (ax + bx) / 2, my = (ay + by) / 2, rm = Math.max(ra, rb);
     const gr = g.createLinearGradient(mx - nx * rm, my - ny * rm, mx + nx * rm, my + ny * rm);
+    // cartoon cel shading: a flat shadow side, a flat base, one hard highlight
     gr.addColorStop(0, pal[0]);
-    gr.addColorStop(0.38, pal[1]);
-    gr.addColorStop(0.72, pal[2]);
-    gr.addColorStop(0.92, pal[1]);
-    gr.addColorStop(1, pal[0]);
+    gr.addColorStop(0.27, pal[0]);
+    gr.addColorStop(0.27, pal[1]);
+    gr.addColorStop(0.6, pal[1]);
+    gr.addColorStop(0.6, pal[2]);
+    gr.addColorStop(0.7, pal[2]);
+    gr.addColorStop(0.7, pal[1]);
+    gr.addColorStop(1, pal[1]);
     g.fillStyle = gr;
     g.fill();
     if (tracery) {
@@ -381,10 +387,10 @@
       line(-0.48, Math.max(0.4, U * 0.025), PAL.trim[2]);
       g.restore();
     }
-    // a thin dark contour separates overlapping limbs
+    // a thick ink contour, cartoon style
     capsulePath(g, ax, ay, bx, by, ra, rb);
-    g.strokeStyle = 'rgba(10,4,8,0.55)';
-    g.lineWidth = Math.max(0.6, U * 0.03);
+    g.strokeStyle = INK;
+    g.lineWidth = Math.max(1.2, U * 0.07);
     g.stroke();
   }
 
@@ -509,27 +515,27 @@
     const leg = (k) => {
       const L = J.legs[k], fr = k === far;
       const suit = fr ? PAL.suitFar : PAL.suit, acc = fr ? PAL.accentFar : PAL.accent;
-      cap(L.h, L.k, U * 0.5, U * 0.38, suit, !fr);
-      cap(L.k, L.a, U * 0.37, U * 0.26, suit, !fr);
+      cap(L.h, L.k, U * 0.44, U * 0.29, suit, !fr);
+      cap(L.k, L.a, U * 0.31, U * 0.19, suit, !fr);
       // boot: the lower part of the shin and the foot
       const mid = [L.k[0] + (L.a[0] - L.k[0]) * 0.55, L.k[1] + (L.a[1] - L.k[1]) * 0.55];
-      cap(mid, L.a, U * 0.31, U * 0.27, acc, false);
-      cap(L.a, L.t, U * 0.26, U * 0.17, acc, false);
+      cap(mid, L.a, U * 0.25, U * 0.2, acc, false);
+      cap(L.a, L.t, U * 0.21, U * 0.13, acc, false);
     };
     const arm = (k) => {
       const A = J.arms[k], fr = k === far;
       const suit = fr ? PAL.suitFar : PAL.suit, acc = fr ? PAL.accentFar : PAL.accent;
-      cap(A.s, A.e, U * 0.37, U * 0.3, suit, !fr);
-      cap(A.e, A.w, U * 0.3, U * 0.25, suit, !fr);
+      cap(A.s, A.e, U * 0.34, U * 0.24, suit, !fr);
+      cap(A.e, A.w, U * 0.25, U * 0.18, suit, !fr);
       // glove: a short orange cuff and the fist
       const cuff = [A.e[0] + (A.w[0] - A.e[0]) * 0.62, A.e[1] + (A.w[1] - A.e[1]) * 0.62];
-      cap(cuff, A.w, U * 0.27, U * 0.25, acc, false);
-      if (sil) { g.beginPath(); g.arc(A.h[0], A.h[1], U * 0.3, 0, TAU); g.fill(); return; }
+      cap(cuff, A.w, U * 0.2, U * 0.19, acc, false);
+      if (sil) { g.beginPath(); g.arc(A.h[0], A.h[1], U * 0.24, 0, TAU); g.fill(); return; }
       const gr = g.createRadialGradient(A.h[0] - U * 0.1, A.h[1] - U * 0.12, U * 0.04, A.h[0], A.h[1], U * 0.32);
       gr.addColorStop(0, acc[2]); gr.addColorStop(0.6, acc[1]); gr.addColorStop(1, acc[0]);
       g.fillStyle = gr;
-      g.beginPath(); g.ellipse(A.h[0], A.h[1], U * 0.3, U * 0.26, Math.atan2(A.h[1] - A.w[1], A.h[0] - A.w[0]), 0, TAU); g.fill();
-      g.strokeStyle = 'rgba(8,6,6,0.55)'; g.lineWidth = Math.max(0.6, U * 0.03); g.stroke();
+      g.beginPath(); g.ellipse(A.h[0], A.h[1], U * 0.25, U * 0.2, Math.atan2(A.h[1] - A.w[1], A.h[0] - A.w[0]), 0, TAU); g.fill();
+      g.strokeStyle = INK; g.lineWidth = Math.max(1.2, U * 0.07); g.stroke();
     };
 
     arm(far);
@@ -537,10 +543,10 @@
     // torso: crimson, a black chevron across the chest, a black belt
     const pv = J.pelvis, ch = J.chest;
     const base = [pv[0] + J.up[0] * U * 0.15, pv[1] + J.up[1] * U * 0.15];
-    cap(base, ch, U * 0.6, U * 0.8, PAL.suit, false);
+    cap(base, ch, U * 0.44, U * 0.86, PAL.suit, false);
     if (!sil) {
       g.save();
-      capsulePath(g, base[0], base[1], ch[0], ch[1], U * 0.6, U * 0.8);
+      capsulePath(g, base[0], base[1], ch[0], ch[1], U * 0.44, U * 0.86);
       g.clip();
       g.translate(ch[0], ch[1]);
       g.rotate(J.ua + Math.PI / 2);         // local: -y up the body, +x toward the front
@@ -550,49 +556,53 @@
       yg.addColorStop(0, PAL.trim[0]); yg.addColorStop(0.55, PAL.trim[1]); yg.addColorStop(1, PAL.trim[2]);
       g.fillStyle = yg;
       g.beginPath();
-      g.moveTo(-U * 1.3, -U * 1.2); g.lineTo(U * 1.3, -U * 1.2);
-      g.lineTo(U * 1.3, -U * 0.42); g.lineTo(U * 0.14, U * 0.42); g.lineTo(-U * 1.3, -U * 0.42);
+      // front of the chest only, so it never reads as a backpack
+      g.moveTo(-U * 0.1, -U * 1.2); g.lineTo(U * 1.3, -U * 1.2);
+      g.lineTo(U * 1.3, -U * 0.3); g.lineTo(U * 0.5, U * 0.42); g.lineTo(-U * 0.1, -U * 0.1);
       g.closePath(); g.fill();
       g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = Math.max(0.5, U * 0.03);
-      g.beginPath(); g.moveTo(U * 1.3, -U * 0.42); g.lineTo(U * 0.14, U * 0.42); g.lineTo(-U * 1.3, -U * 0.42); g.stroke();
+      g.beginPath(); g.moveTo(U * 1.3, -U * 0.3); g.lineTo(U * 0.5, U * 0.42); g.lineTo(-U * 0.1, -U * 0.1); g.stroke();
       g.strokeStyle = PAL.accent[1]; g.lineWidth = U * 0.16;
       g.beginPath(); g.moveTo(-U, U * 1.85); g.lineTo(U, U * 1.85); g.stroke();
       g.restore();
     }
-    cap(J.shoulder, J.neck, U * 0.36, U * 0.27, PAL.accent, false);
+    cap(J.shoulder, J.neck, U * 0.3, U * 0.21, PAL.suit, false);
 
     // head: a smooth red mask with one sharp white visor band
     const hx = J.head[0], hy = J.head[1], ha = J.headAng;
-    if (sil) { g.beginPath(); g.ellipse(hx, hy, U * 0.62, U * 0.52, ha, 0, TAU); g.fill(); }
+    if (sil) {
+      const lift = U * 0.4;
+      g.beginPath(); g.ellipse(hx + Math.cos(ha) * lift, hy + Math.sin(ha) * lift, U * 0.56 * HEAD, U * 0.46 * HEAD, ha, 0, TAU); g.fill();
+    }
     else {
       g.save();
       g.translate(hx, hy);
       g.rotate(ha + Math.PI / 2);           // local: -y is up the head, +x toward the face
       g.scale(face, 1);
-      g.beginPath(); g.ellipse(0, 0, U * 0.52, U * 0.63, 0, 0, TAU);
+      g.translate(0, -U * 0.4);             // the bigger head sits higher on the neck
+      g.scale(HEAD, HEAD);
+      g.beginPath(); g.ellipse(0, 0, U * 0.46, U * 0.57, 0, 0, TAU);
       const gr = g.createRadialGradient(-U * 0.16, -U * 0.26, U * 0.05, 0, 0, U * 0.72);
       gr.addColorStop(0, PAL.suit[2]); gr.addColorStop(0.5, PAL.suit[1]); gr.addColorStop(1, PAL.suit[0]);
       g.fillStyle = gr; g.fill();
       g.save(); g.clip();
-      // the visor wraps round the face side of the head
+      // one sharp, angular eye at the front of the mask, rimmed in black
       g.beginPath();
-      g.moveTo(-U * 0.12, -U * 0.2);
-      g.quadraticCurveTo(U * 0.28, -U * 0.34, U * 0.62, -U * 0.28);
-      g.lineTo(U * 0.62, U * 0.12);
-      g.quadraticCurveTo(U * 0.3, U * 0.08, -U * 0.04, U * 0.02);
+      g.moveTo(-U * 0.02, -U * 0.27);
+      g.quadraticCurveTo(U * 0.3, -U * 0.5, U * 0.54, -U * 0.34);
+      g.quadraticCurveTo(U * 0.52, U * 0.08, U * 0.38, U * 0.17);
+      g.quadraticCurveTo(U * 0.12, U * 0.06, -U * 0.02, -U * 0.27);
       g.closePath();
       const vg = g.createLinearGradient(0, -U * 0.24, 0, U * 0.06);
       vg.addColorStop(0, PAL.visor[2]); vg.addColorStop(0.5, PAL.visor[1]); vg.addColorStop(1, PAL.visor[0]);
       g.fillStyle = vg; g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.75)';
-      g.beginPath(); g.ellipse(U * 0.26, -U * 0.17, U * 0.18, U * 0.035, -0.08, 0, TAU); g.fill();
-      // a black band round the visor and a black cheek plate below it
-      g.strokeStyle = PAL.trim[0]; g.lineWidth = U * 0.05; g.stroke();
-      g.fillStyle = PAL.accent[1];
-      g.beginPath(); g.ellipse(-U * 0.16, U * 0.24, U * 0.11, U * 0.07, 0.4, 0, TAU); g.fill();
+      // a thick black rim round the eye, then a small glint inside it
+      g.strokeStyle = PAL.trim[0]; g.lineWidth = U * 0.08; g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.9)';
+      g.beginPath(); g.ellipse(U * 0.26, -U * 0.3, U * 0.09, U * 0.03, -0.4, 0, TAU); g.fill();
       g.restore();
-      g.beginPath(); g.ellipse(0, 0, U * 0.52, U * 0.63, 0, 0, TAU);
-      g.strokeStyle = 'rgba(8,6,6,0.6)'; g.lineWidth = Math.max(0.6, U * 0.035); g.stroke();
+      g.beginPath(); g.ellipse(0, 0, U * 0.46, U * 0.57, 0, 0, TAU);
+      g.strokeStyle = INK; g.lineWidth = Math.max(0.8, U * 0.045); g.stroke();
       g.restore();
     }
     leg(near);
