@@ -171,40 +171,62 @@ void main() { gl_FragColor = vCol; }`;
      flakes go. The artwork is a transparent cut-out; if it can't load, the
      snap simply starts. */
   function hand(stage, css, fromLeft) {
-    let src;
-    try { src = chrome.runtime.getURL('icons/fx/snap-gauntlet.webp'); } catch (err) { return; }
+    let srcs;
+    try {
+      srcs = [1, 2, 3].map((n) => chrome.runtime.getURL(`icons/fx/snap-frame-${n}.webp`));
+    } catch (err) { return; }
     const side = fromLeft ? 'left' : 'right';
     const tilt = fromLeft ? -1 : 1;
+    /* Three frames of one snap, swapped hard (a snap is too fast to tween):
+         1 ready   middle finger pressed on the thumb       until 940ms
+         2 snap    finger slipping off, spark at the tip    940–1010ms
+         3 done    finger struck into the palm              from 1010ms
+       Flash, SNAP! and the page shake all land on frame 3. */
     css(`
 ${R} .snap-dim{position:absolute;inset:0;
  background:radial-gradient(90% 75% at ${fromLeft ? '14%' : '86%'} 100%,rgba(60,34,12,.32) 0,rgba(60,34,12,.14) 42%,rgba(60,34,12,0) 70%);
- opacity:0;animation:snap-fade-in 520ms cubic-bezier(.22,1,.36,1) both,snap-fade-out 700ms cubic-bezier(.4,0,.6,1) 1950ms forwards;}
-${R} .snap-hand{position:absolute;bottom:-6vh;${side}:3vw;height:min(72vh,700px);aspect-ratio:617/1010;
- animation:snap-rise 700ms cubic-bezier(.16,1,.3,1) both,snap-sink 650ms cubic-bezier(.55,0,.8,.4) 2000ms forwards;}
-${R} .snap-hand img{display:block;width:100%;height:100%;object-fit:contain;${fromLeft ? 'scale:-1 1;' : ''}
+ opacity:0;animation:snap-fade-in 520ms cubic-bezier(.22,1,.36,1) both,snap-fade-out 700ms cubic-bezier(.4,0,.6,1) 2050ms forwards;}
+${R} .snap-hand{position:absolute;bottom:-6vh;${side}:3vw;height:min(72vh,700px);aspect-ratio:670/1000;
+ animation:snap-rise 700ms cubic-bezier(.16,1,.3,1) both,snap-sink 650ms cubic-bezier(.55,0,.8,.4) 2100ms forwards;}
+${R} .snap-frames{position:absolute;inset:0;transform-origin:50% 90%;${fromLeft ? 'scale:-1 1;' : ''}
  filter:drop-shadow(0 24px 30px rgba(20,10,4,.45)) drop-shadow(0 0 18px rgba(255,170,80,.18));
- transform-origin:50% 90%;animation:snap-click 340ms cubic-bezier(.3,0,.2,1) 920ms both;}
-${R} .snap-flash{position:absolute;left:${fromLeft ? '40%' : '60%'};top:13%;width:56%;aspect-ratio:1;border-radius:50%;translate:-50% -50%;
+ animation:snap-click 320ms cubic-bezier(.3,0,.2,1) 960ms both;}
+${R} .snap-frames img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;}
+${R} .snap-frames .f2,${R} .snap-frames .f3{opacity:0;}
+${R} .snap-frames .f1{animation:snap-off 1ms linear 940ms forwards;}
+${R} .snap-frames .f2{animation:snap-on 1ms linear 940ms forwards,snap-off 1ms linear 1010ms forwards;}
+${R} .snap-frames .f3{animation:snap-on 1ms linear 1010ms forwards;}
+${R} .snap-flash{position:absolute;left:${fromLeft ? '44%' : '56%'};top:18%;width:58%;aspect-ratio:1;border-radius:50%;translate:-50% -50%;
  background:radial-gradient(circle,rgba(255,250,232,1) 0,rgba(255,214,120,.7) 22%,rgba(255,170,60,0) 62%);
- mix-blend-mode:screen;opacity:0;animation:snap-flash 560ms cubic-bezier(.1,.8,.3,1) 1030ms both;}
+ mix-blend-mode:screen;opacity:0;animation:snap-flash 560ms cubic-bezier(.1,.8,.3,1) 1000ms both;}
 ${R} .snap-word{position:absolute;left:${fromLeft ? '58%' : '-12%'};top:-4%;width:54%;rotate:${tilt * -8}deg;
- opacity:0;animation:snap-pop 900ms cubic-bezier(.2,1.6,.4,1) 1040ms both;}
+ opacity:0;animation:snap-pop 900ms cubic-bezier(.2,1.6,.4,1) 1020ms both;}
 ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
 @keyframes snap-fade-in{from{opacity:0}to{opacity:1}}
 @keyframes snap-fade-out{to{opacity:0}}
+@keyframes snap-on{to{opacity:1}}
+@keyframes snap-off{to{opacity:0}}
 @keyframes snap-rise{from{transform:translateY(70%) rotate(${tilt * 8}deg);opacity:0}to{transform:none;opacity:1}}
 @keyframes snap-sink{to{transform:translateY(45%);opacity:0}}
-@keyframes snap-click{0%{transform:none}45%{transform:rotate(${tilt * -3}deg) scale(1.03)}70%{transform:rotate(${tilt * 2}deg) translateY(1.2%) scale(.985)}100%{transform:none}}
+@keyframes snap-click{0%{transform:none}40%{transform:rotate(${tilt * -3}deg) translateY(1.4%) scale(1.02)}100%{transform:none}}
 @keyframes snap-flash{0%{opacity:0;transform:scale(.25)}20%{opacity:1}100%{opacity:0;transform:scale(2.2)}}
 @keyframes snap-pop{0%{opacity:0;scale:.2}18%{opacity:1;scale:1.15}35%{scale:1}80%{opacity:1}100%{opacity:0;scale:1.04}}
 `);
     stage.appendChild(div('snap-dim'));
     const wrap = div('snap-hand');
-    const img = el('img');
-    img.alt = '';
-    img.decoding = 'async';
-    img.onerror = () => wrap.remove();
-    img.src = src;
+    const frames = div('snap-frames');
+    srcs.forEach((src, i) => {
+      const img = el('img', 'f' + (i + 1));
+      img.alt = '';
+      img.decoding = 'sync';          // decoded up front, so the swap never blinks
+      img.onerror = () => {
+        // usually the extension wasn't reloaded after the manifest exposed the frames
+        console.warn('[Screenick] snap: gauntlet frame blocked or missing:', src);
+        wrap.remove();
+      };
+      img.src = src;
+      frames.appendChild(img);
+    });
     // the comic word: yellow, ink-outlined, with burst ticks around it
     const word = div('snap-word');
     word.appendChild(svgFrom(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 120">
@@ -215,7 +237,7 @@ ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
         font-size="58" font-weight="900" letter-spacing="1" fill="#F4E23A" stroke="#1B1406" stroke-width="5"
         paint-order="stroke" stroke-linejoin="round">SNAP!</text>
     </svg>`));
-    wrap.append(img, div('snap-flash'), word);
+    wrap.append(frames, div('snap-flash'), word);
     stage.appendChild(wrap);
   }
 
@@ -401,7 +423,7 @@ ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
 
     draw(-PRE);
     hand(stage, css, fromLeft);
-    shake(stage, 1050, 460);
+    shake(stage, 1010, 460);
 
     loop((dt, e) => {
       let s;

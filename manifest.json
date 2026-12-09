@@ -43,7 +43,9 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "icons/fx/snap-gauntlet.webp"
+        "icons/fx/snap-frame-1.webp",
+        "icons/fx/snap-frame-2.webp",
+        "icons/fx/snap-frame-3.webp"
       ],
       "matches": [
         "<all_urls>"

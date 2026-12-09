@@ -153,7 +153,7 @@ options.html/.css/.js  full-tab settings: schedules, effect gallery, defaults, t
 icons/brand.svg        brand mark master; icon16/32/48/128.png are rendered from it
 fonts/                 Plus Jakarta Sans (variable, latin) and its SIL OFL licence
 icons/fx/<id>.png      clay sticker icon per effect (192px), plus random, schedule,
-                       settings; snap-gauntlet.webp is the hand the snap effect raises
+                       settings; snap-frame-1..3.webp are the three frames of the snapping hand
 tools/make-icons.mjs   regenerates the PNGs (npm install && npm run icons)
 ```
 
