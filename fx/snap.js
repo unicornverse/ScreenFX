@@ -27,8 +27,11 @@
    *   2. one GL point per released cell, computed analytically in the vertex
    *      shader: no per-frame CPU work, ~180k flakes at 60fps
    *
-   * The outro runs the same timeline backwards: the dust blows back in and
-   * the page puts itself together again.
+   * The whole timeline scales with the chosen duration: on long settings the
+   * sweep is slower, stubborn chunks hang on and flake away late, and the
+   * dust drifts longer. The outro is a calm reassembly: the front recedes
+   * the way it came and the page re-forms out of ash; the dust is not
+   * rewound.
    * ====================================================================== */
 
   const NOISE = `
@@ -42,7 +45,14 @@ uniform float uSweep;
 float releaseAt(vec2 p) {
   float d = length(p - uOrigin) / uSpan;
   float n = vnoise(p / 110.0) * 0.6 + vnoise(p / 34.0) * 0.28 + hash(p) * 0.12;
-  return clamp((d + 0.6 * (n - 0.5) + 0.3) / 1.6, 0.0, 1.0) * uSweep;
+  // stubborn regions: big soft islands that hang on after the front has
+  // passed and erode from their edges inward
+  float chunk = smoothstep(0.55, 0.9, vnoise(p / 260.0 + 17.0));
+  float x = clamp((d + 0.6 * (n - 0.5) + 0.3 + 0.45 * chunk) / 2.05, 0.0, 1.0);
+  // one long decelerating sweep: it lets go briskly right after the snap,
+  // then slows, so the last stubborn pieces linger (rate 1.6x down to 0.4x)
+  x *= 1.6 - 0.6 * x;
+  return x * uSweep;
 }
 const vec3 ASH_DARK = vec3(0.17, 0.145, 0.125);
 const vec3 ASH_LIGHT = vec3(0.43, 0.38, 0.33);
@@ -62,14 +72,17 @@ uniform vec2 uRes;
 uniform float uCell;
 uniform float uT;
 uniform vec3 uBg;
+uniform float uBurn;
 ${NOISE}
 void main() {
   vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uRes;
   vec2 c = (floor(p / uCell) + 0.5) * uCell;
-  float a = uT - releaseAt(c);
+  float r = releaseAt(c);
+  float a = uT - r;
   if (a > 0.0) { gl_FragColor = vec4(uBg, 1.0); return; }
-  // the last quarter second before it goes, the page chars toward ash
-  float burn = smoothstep(-0.32, 0.0, a);
+  // the page chars toward ash before it goes: slowly on long settings,
+  // but never before the snap itself (the first cells char quickly)
+  float burn = smoothstep(-min(uBurn, r + 0.25), 0.0, a);
   vec3 ash = mix(ASH_DARK, ASH_LIGHT, hash(c + 3.7));
   if (uHasPage > 0.5) {
     vec3 page = texture2D(uPage, vUv).rgb;
@@ -104,14 +117,20 @@ void main() {
   float tau = 0.25 + 0.55 * s;
   float drift = a - tau * (1.0 - exp(-a / tau));
   vec2 pos = aPos + uWind * (0.55 + 0.9 * s2) * drift;
-  pos.y -= (6.0 + 20.0 * s) * a * a;
+  // buoyancy that levels off: long-lived ash keeps hanging in the air
+  // instead of shooting off the top of the screen
+  pos.y -= (6.0 + 20.0 * s) * a * a / (1.0 + 0.45 * a);
   float ph = s * 6.2832;
-  float amp = 7.0 * a + 3.5 * a * a;
+  float amp = 7.0 * a + 3.5 * a * a / (1.0 + 0.25 * a);
   pos += vec2(sin(a * 2.3 + ph + aPos.y * 0.017), cos(a * 1.9 + ph * 1.3 + aPos.x * 0.013)) * amp;
+  // slow, wide eddies shared by neighbours: long-lived dust drifts in soft swirls
+  float big = 11.0 * a / (1.0 + 0.12 * a);
+  pos += vec2(sin(a * 0.75 + aPos.y * 0.0045 + aPos.x * 0.0021 + 1.7),
+              cos(a * 0.6 + aPos.x * 0.0038 - aPos.y * 0.0017)) * big;
 
   float k = a / life;
   vec3 ash = mix(ASH_DARK, ASH_LIGHT, s2);
-  vCol = vec4(mix(aCol, ash, smoothstep(0.0, 0.45, k) * 0.85), 1.0 - smoothstep(0.55, 1.0, k));
+  vCol = vec4(mix(aCol, ash, smoothstep(0.0, 0.45, k) * 0.85), (1.0 - smoothstep(0.5, 1.0, k)) * (0.85 + 0.15 * s2));
   gl_PointSize = max(1.0, uCell * uDpr * (1.15 - 0.6 * k) * (0.8 + 0.45 * s));
   vec2 clip = pos / uRes * 2.0 - 1.0;
   gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
@@ -170,7 +189,8 @@ void main() { gl_FragColor = vCol; }`;
      pops beside them and the page shakes. Then it sinks back as the first
      flakes go. The artwork is a transparent cut-out; if it can't load, the
      snap simply starts. */
-  function hand(stage, css, fromLeft) {
+  function hand(stage, css, fromLeft, k) {
+    const ms = (v) => Math.max(1, Math.round(v * k)) + 'ms';
     let srcs;
     try {
       srcs = [1, 2, 3].map((n) => chrome.runtime.getURL(`icons/fx/snap-frame-${n}.webp`));
@@ -181,26 +201,27 @@ void main() { gl_FragColor = vCol; }`;
          1 ready   middle finger pressed on the thumb       until 940ms
          2 snap    finger slipping off, spark at the tip    940–1010ms
          3 done    finger struck into the palm              from 1010ms
-       Flash, SNAP! and the page shake all land on frame 3. */
+       Flash, SNAP! and the page shake all land on frame 3. Every time is
+       scaled by k: 1 from ~5s up, shorter on the shortest settings. */
     css(`
 ${R} .snap-dim{position:absolute;inset:0;
  background:radial-gradient(90% 75% at ${fromLeft ? '14%' : '86%'} 100%,rgba(60,34,12,.32) 0,rgba(60,34,12,.14) 42%,rgba(60,34,12,0) 70%);
- opacity:0;animation:snap-fade-in 520ms cubic-bezier(.22,1,.36,1) both,snap-fade-out 700ms cubic-bezier(.4,0,.6,1) 2050ms forwards;}
+ opacity:0;animation:snap-fade-in ${ms(520)} cubic-bezier(.22,1,.36,1) both,snap-fade-out ${ms(700)} cubic-bezier(.4,0,.6,1) ${ms(2050)} forwards;}
 ${R} .snap-hand{position:absolute;bottom:-6vh;${side}:3vw;height:min(72vh,700px);aspect-ratio:671/1000;
- animation:snap-rise 700ms cubic-bezier(.16,1,.3,1) both,snap-sink 650ms cubic-bezier(.55,0,.8,.4) 2100ms forwards;}
+ animation:snap-rise ${ms(700)} cubic-bezier(.16,1,.3,1) both,snap-sink ${ms(650)} cubic-bezier(.55,0,.8,.4) ${ms(2100)} forwards;}
 ${R} .snap-frames{position:absolute;inset:0;transform-origin:50% 90%;${fromLeft ? 'scale:-1 1;' : ''}
  filter:drop-shadow(0 24px 30px rgba(20,10,4,.45)) drop-shadow(0 0 18px rgba(255,170,80,.18));
- animation:snap-click 320ms cubic-bezier(.3,0,.2,1) 960ms both;}
+ animation:snap-click ${ms(320)} cubic-bezier(.3,0,.2,1) ${ms(960)} both;}
 ${R} .snap-frames img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;}
 ${R} .snap-frames .f2,${R} .snap-frames .f3{opacity:0;}
-${R} .snap-frames .f1{animation:snap-off 1ms linear 940ms forwards;}
-${R} .snap-frames .f2{animation:snap-on 1ms linear 940ms forwards,snap-off 1ms linear 1010ms forwards;}
-${R} .snap-frames .f3{animation:snap-on 1ms linear 1010ms forwards;}
+${R} .snap-frames .f1{animation:snap-off ${ms(1)} linear ${ms(940)} forwards;}
+${R} .snap-frames .f2{animation:snap-on ${ms(1)} linear ${ms(940)} forwards,snap-off ${ms(1)} linear ${ms(1010)} forwards;}
+${R} .snap-frames .f3{animation:snap-on ${ms(1)} linear ${ms(1010)} forwards;}
 ${R} .snap-flash{position:absolute;left:${fromLeft ? '44%' : '56%'};top:18%;width:58%;aspect-ratio:1;border-radius:50%;translate:-50% -50%;
  background:radial-gradient(circle,rgba(255,250,232,1) 0,rgba(255,214,120,.7) 22%,rgba(255,170,60,0) 62%);
- mix-blend-mode:screen;opacity:0;animation:snap-flash 560ms cubic-bezier(.1,.8,.3,1) 1000ms both;}
+ mix-blend-mode:screen;opacity:0;animation:snap-flash ${ms(560)} cubic-bezier(.1,.8,.3,1) ${ms(1000)} both;}
 ${R} .snap-word{position:absolute;left:${fromLeft ? '58%' : '-12%'};top:-4%;width:54%;rotate:${tilt * -8}deg;
- opacity:0;animation:snap-pop 900ms cubic-bezier(.2,1.6,.4,1) 1020ms both;}
+ opacity:0;animation:snap-pop ${ms(900)} cubic-bezier(.2,1.6,.4,1) ${ms(1020)} both;}
 ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
 @keyframes snap-fade-in{from{opacity:0}to{opacity:1}}
 @keyframes snap-fade-out{to{opacity:0}}
@@ -344,10 +365,30 @@ ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
     const speed = 95 * clamp(W / 1280, 0.7, 1.6);
     const wind = [(fromLeft ? 1 : -1) * speed, -speed * pick([0.25, 0.4, 0.55])];
 
-    const SWEEP = 4.6;      // s for the front to cross the screen
-    const LIFE = 3.6;       // s the longest-lived flake survives
-    const PRE = 1.25;       // the hand rises and snaps before the first dust
-    const SIM = PRE + SWEEP + LIFE;
+    /* ---- timeline, all scaled to the chosen duration D ---------------
+         pre    the hand rises and snaps (natural 1.25s, squeezed below ~5s)
+         sweep  the front crosses the page, brisk at first, then slowing so
+                stubborn chunks linger; on long settings most of the effect
+         life   the longest a flake survives: the drifting tail after the
+                last cell lets go
+         hold   a short beat of bare page
+         outro  reassembly: the front recedes the way it came (last gone,
+                first back) and the page re-forms out of ash. Only the page
+                layer runs backwards, eased in and out; the dust is not
+                rewound, so it stays calm at any length.
+       pre + (sweep + life) / rate + hold + outro === D exactly. rate is 1
+       (real time) unless the setting is too short for the minimum readable
+       sweep, in which case the dust simply plays faster. */
+    const D = ctx.duration / 1000;
+    const PRE = Math.min(1.25, 0.26 * D);
+    const OUTRO = Math.min(clamp(0.1 * D + 0.6, 0.8, 3.2), 0.28 * D);
+    const HOLD = clamp(0.03 * D, 0.05, 0.8);
+    const RUN = Math.max(0.2, D - PRE - OUTRO - HOLD);   // real s left for the dust
+    const LIFE = clamp(0.3 * RUN, 1.1, 7);              // sim s
+    const SWEEP = Math.max(1.2, RUN - LIFE);            // sim s
+    const SIM = SWEEP + LIFE;                           // sim s until the last flake is gone
+    const rate = Math.max(1, SIM / RUN);
+    const BURN = clamp(0.06 * SWEEP, 0.3, 1.0);
 
     const uniforms = (p, list) => {
       g.useProgram(p);
@@ -364,6 +405,7 @@ ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
       g.uniform1i(U('uPage'), 0);
       g.uniform1f(U('uHasPage'), ctx.snapshot ? 1 : 0);
       g.uniform3f(U('uBg'), bg[0], bg[1], bg[2]);
+      g.uniform1f(U('uBurn'), BURN);
     });
     const dustT = uniforms(dust, (U) => {
       g.uniform1f(U('uDpr'), dpr);
@@ -380,7 +422,9 @@ ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
     g.blendFunc(g.SRC_ALPHA, g.ONE_MINUS_SRC_ALPHA);
     g.viewport(0, 0, cv.width, cv.height);
 
-    const draw = (t) => {
+    // t drives the page layer; dust (sim seconds too) defaults to the same
+    // time and is skipped once every flake is gone
+    const draw = (t, td = t) => {
       g.clearColor(0, 0, 0, 0);
       g.clear(g.COLOR_BUFFER_BIT);
 
@@ -392,9 +436,9 @@ ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
       g.drawArrays(g.TRIANGLES, 0, 6);
       g.disableVertexAttribArray(qP);
 
-      if (t <= 0 || !n) return;
+      if (td <= 0 || td >= SIM || !n) return;
       g.useProgram(dust);
-      g.uniform1f(dustT, t);
+      g.uniform1f(dustT, td);
       g.bindBuffer(g.ARRAY_BUFFER, dustBuf);
       g.enableVertexAttribArray(dPos);
       g.enableVertexAttribArray(dCol);
@@ -408,29 +452,29 @@ ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
       g.disableVertexAttribArray(dSeed);
     };
 
-    /* ---- timeline ------------------------------------------------------
-       intro: the snap, then the page blows away at natural speed
-       hold:  nothing left but the bare page
-       outro: the same film run backwards; it eases into place at the end
-       The snap is never squeezed to fit a short setting: crumbling is the
-       whole point, so it takes as long as it needs and the hold absorbs
-       whatever the setting adds on top. */
-    const intro = SIM * 1000;
-    const outro = 2200;
-    const hold = Math.max(400, ctx.duration - intro - outro);
-    const total = intro + hold + outro;
-    const easeOut3 = (u) => 1 - Math.pow(1 - u, 3);
+    /* ---- playback: real ms -> sim seconds (timeline above) ----------- */
+    const preMs = PRE * 1000;
+    const simMs = (SIM / rate) * 1000;
+    const outroMs = OUTRO * 1000;
+    const total = Math.round(ctx.duration);
+    const tOutro = total - outroMs;
+    const easeInOut3 = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(2 - 2 * u, 3) / 2);
+    const frame = (e) => {
+      if (e < preMs) return draw((e - preMs) / 1000);                  // before the snap: intact
+      if (e < preMs + simMs) return draw(((e - preMs) / 1000) * rate); // crumbling
+      if (e < tOutro) return draw(SIM);                                // bare page
+      // reassembly: page time runs from the end of the sweep back to just
+      // before the first cell would char, so the last frame is clean
+      const u = easeInOut3(clamp((e - tOutro) / outroMs, 0, 1));
+      return draw(SWEEP + (-BURN - SWEEP) * u, SIM);
+    };
 
-    draw(-PRE);
-    hand(stage, css, fromLeft);
-    shake(stage, 1010, 460);
+    draw(-1);
+    hand(stage, css, fromLeft, PRE / 1.25);
+    shake(stage, Math.round(1010 * PRE / 1.25), 460);
 
     loop((dt, e) => {
-      let s;
-      if (e < intro) s = (e / intro) * SIM;
-      else if (e < intro + hold) s = SIM;
-      else s = SIM * (1 - easeOut3(clamp((e - intro - hold) / outro, 0, 1)));
-      draw(s - PRE);
+      if (e >= total) draw(-1); else frame(e);
       return e < total;
     });
 

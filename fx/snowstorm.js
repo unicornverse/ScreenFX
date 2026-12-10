@@ -2,662 +2,656 @@
 (() => {
   const sfx = window.__screenick;
   if (!sfx || !sfx.kit) return;
-  // eslint-disable-next-line no-unused-vars
-  const { R, SPRING, SPRING_MS, rand, rint, pick, clamp, svgFrom, el, div, later, listen, loop, canvasLayer, envelope, easeOut3, easeIn2, shake, breathe, pageLuminance, gl, lockScroll, blocks } = sfx.kit;
+  const { rand, clamp, el, listen, loop, canvasLayer, pageLuminance, lockScroll } = sfx.kit;
 
   /* ========================================================================
-   * 9. DEEP FREEZE: frost grows over the glass in front of the real page,
-   *    snow falls past and settles on the page's own ledges, then it thaws.
+   * 9. DEEP FREEZE: the screen becomes a cold window pane. Fern frost grows
+   *    in from the frame, the page behind it fogs and frosts over, and the
+   *    pointer wipes a clear streak like a fingertip on fogged glass.
    *
-   *    Models
-   *    - Growth: frost on a pane nucleates at the cold frame and at scratches,
-   *      then grows diffusion-limited, so the front slows as sqrt(t) (the
-   *      Stefan/DLA regime). Tips outrun flat faces (the Mullins-Sekerka
-   *      instability), which is why fern frost runs ahead of the dense layer as
-   *      dendrites: a stem with side branches at 60 degrees (hexagonal ice
-   *      lattice), branching again. The dendrites are grown once on a canvas
-   *      with a per-segment arrival time; the shader thresholds it against the
-   *      front F(t), so the ice visibly grows tip-first.
-   *    - Base field: T(p) = dx*dy/(dx+dy) (normalised), where dx, dy are the
-   *      distances to the frame. It is 0 on the edges and halves along the
-   *      diagonals, so the corners (coldest on a real window) freeze deepest.
-   *    - Optics: frost is a rough, scattering ice film. Per pixel, with
-   *      thickness tau and relief normal n:
-   *        page' = blur(page(p + k*n.xy), r(tau))           refraction + scatter
-   *        out   = page' * T + S + spec
-   *        T     = (1 - 0.72 tau) * (1 - 0.55 * slope)      steep faces lose
-   *                light to total internal reflection, so ridges go DARK
-   *        S     = tau * ambient * (0.72 + 1.2 (n.L - L.z)) forward scatter,
-   *                shaded by the relief
-   *      On a white page that lands at a pale blue-grey with dark crystal
-   *      edges; on a black page it reads as glowing white ice. That is why it
-   *      is visible on any background, the way real frost is.
-   *    - Snow: terminal velocity ~1 m/s, so screen speed is ~1/depth; flakes
-   *      flutter (lateral sway, period ~1-2 s), near ones are defocused.
-   *      Against a bright background a back-lit flake reads grey, against a
-   *      dark one white; each flake is toned by the page luminance under it.
-   *    - Thaw: thin frost melts first, the thick frame last; the melt leaves
-   *      beads of water that act as small inverted lenses, and runnels that
-   *      slide down with stick-slip, then evaporate.
-   *    The pointer wipes the frost (passive pointermove; clicks go through),
-   *    and the wiped track refreezes over a few seconds.
+   *    Restraint is the brief: three things, each made to look real.
+   *
+   *    1. Fern frost (crisp, device px). Real window frost nucleates on the
+   *       cold frame and grows diffusion-limited: tips outrun flat faces, so
+   *       it grows as dendrites, a stem with side barbs at ~60 degrees (the
+   *       hexagonal ice lattice), barbs branching again. Growth is simulated
+   *       once as an event queue of tips in time order, with an occupancy
+   *       grid so fronds stop where they meet another one (that competition is
+   *       what packs real frost into feathers instead of a hairball). Every
+   *       segment keeps its arrival time; each frame draws only the segments
+   *       that have just arrived, so the ice visibly grows tip-first and the
+   *       per-frame cost is a few hundred strokes, never a full redraw.
+   *    2. Frosted glass (half res). A cold field T(p) (0 at the frame, 1 in
+   *       the middle, corners coldest, fbm-rough boundary) drives two fronts:
+   *       a fog front (lightly blurred, cooled page) and a thick front behind
+   *       it (heavily blurred, whitened, grainy hoarfrost). Both plates are
+   *       blurred ONCE from the snapshot; per frame only a tiny mask grid is
+   *       rewritten and the plates are composited through it. Grown fronds
+   *       also leave a milky halo in the mask, as real frost does. The middle
+   *       stays readable at first; the clear patch shrinks as the fronts move.
+   *    3. Wipe. pointermove (passive; clicks go through) clears a soft streak
+   *       in the mask and erases the crystals under it. The streak fogs back
+   *       over in a few seconds but the fronds stay gone, and the wipe leaves
+   *       a few beads of water that slide down in stick-slip jumps, cutting
+   *       thin clear tracks through the fog.
+   *
+   *    Time: the growth clock runs s = (t / THAW)^0.62, fast nucleation then
+   *    a diffusion-limited slowdown, over the whole freeze phase: a 3 s run
+   *    freezes over at once, a 30 s run creeps. The thaw melts thin frost in
+   *    the middle first and the thick frame last, then the layer fades.
    * ====================================================================== */
 
-  const MAX_CAPS = 16;
+  const TAU = Math.PI * 2;
+  // thick and fog fronts in cold-field units, as a function of growth time s
+  const FT0 = 0.03, FT1 = 0.5;
+  const FF0 = 0.07, FF1 = 0.85;
 
-  /* Grow the fern frost once. Coordinates are CSS px. Each segment carries
-     its arrival time in units of the growth front F. */
-  function growFrost(W, H, reduced) {
-    const norm = (W * H) / (2 * (W + H));
-    const tb = (x, y) => {
-      const dx = Math.max(0, Math.min(x, W - x)), dy = Math.max(0, Math.min(y, H - y));
-      return (dx * dy) / (dx + dy + 1e-3) / norm;
-    };
-    const segs = [];                       // [x0, y0, x1, y1, cls, arrival]
-    const LIMIT = reduced ? 16000 : 34000;
-    const SPEED = [1.15, 1.5, 1.9];         // arrival per normalised length, by depth
-    const fern = (x, y, ang, len, t0, depth) => {
-      const step = depth === 0 ? 5 : 4;
-      const n = Math.max(2, Math.round(len / step));
-      const curv = rand(-1, 1) * (depth === 0 ? 0.005 : 0.01);
-      let px = x, py = y, along = 0;
-      for (let i = 0; i < n && segs.length < LIMIT; i++) {
-        ang += curv * step + rand(-0.07, 0.07);
-        const nx = px + Math.cos(ang) * step, ny = py + Math.sin(ang) * step;
-        along += step;
-        const arr = t0 + (along / norm) * SPEED[depth];
-        segs.push([px, py, nx, ny, depth, arr]);
-        // feather branching: both sides, ~60 degrees, shorter towards the tip
-        if (depth < 2 && i > 0 && i < n - 1 && i % 2 === 0) {
-          const f = i / n;
-          for (const sd of [1, -1]) {
-            if (Math.random() < (depth === 0 ? 0.8 : 0.55)) {
-              const bl = Math.min((n - i) * step * 0.9, len * rand(0.14, 0.32) * (1 - f * 0.75));
-              if (bl > 5) fern(nx, ny, ang + sd * (Math.PI / 3) * rand(0.88, 1.12), bl, arr, depth + 1);
-            }
-          }
-        }
-        px = nx; py = ny;
-        if (px < -6 || py < -6 || px > W + 6 || py > H + 6) break;
+  const smooth = (u) => { u = u < 0 ? 0 : u > 1 ? 1 : u; return u * u * (3 - 2 * u); };
+  const mkCanvas = (w, h) => {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+    return c;
+  };
+
+  const hash = (ix, iy, seed) => {
+    const h = Math.sin(ix * 127.1 + iy * 311.7 + seed * 74.7) * 43758.5453;
+    return h - Math.floor(h);
+  };
+  const vnoise = (x, y, seed) => {
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy, seed), b = hash(ix + 1, iy, seed), c = hash(ix, iy + 1, seed), d = hash(ix + 1, iy + 1, seed);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+
+  /* Cold field on a coarse grid: harmonic distance to the frame, normalised
+     to 1 at the centre, roughened with fbm (never at the frame itself). */
+  function coldField(W, H, G) {
+    const gw = Math.ceil(W / G) + 1, gh = Math.ceil(H / G) + 1;
+    const hx = W / 2, hy = H / 2, ec = (hx * hy) / (hx + hy);
+    const T = new Float32Array(gw * gh);
+    const seed = rand(0, 100);
+    for (let j = 0; j < gh; j++) {
+      for (let i = 0; i < gw; i++) {
+        const x = (i + 0.5) * G, y = (j + 0.5) * G;
+        const dx = Math.max(0, Math.min(x, W - x)), dy = Math.max(0, Math.min(y, H - y));
+        const e = (dx * dy) / (dx + dy + 1e-3) / ec;
+        const n = vnoise(x / 190, y / 190, seed) * 0.55 + vnoise(x / 80, y / 80, seed + 3) * 0.3 +
+          vnoise(x / 31, y / 31, seed + 7) * 0.15 - 0.5;
+        T[j * gw + i] = e + n * 0.34 * smooth(e / 0.1);
       }
-    };
-    // seeds on the frame, pointing inward, longest towards the corners
-    const gap = reduced ? 120 : 74;
-    const seed = (x, y, inward) => {
-      const corner = Math.pow(1 - Math.min(1, tb(x === 0 ? 1 : x, y === 0 ? 1 : y) * 6), 2);
-      fern(x, y, inward + rand(-0.55, 0.55), norm * rand(0.22, 0.5) * (1 + 0.6 * corner),
-        rand(0.0, 0.08), 0);
-    };
-    const edgeSeeds = [];
-    for (let x = rand(0, gap); x < W; x += gap * rand(0.6, 1.4)) {
-      edgeSeeds.push([x, -1, Math.PI / 2], [x, H + 1, -Math.PI / 2]);
     }
-    for (let y = rand(0, gap); y < H; y += gap * rand(0.6, 1.4)) {
-      edgeSeeds.push([-1, y, 0], [W + 1, y, Math.PI]);
-    }
-    // corners: diagonal stems
-    edgeSeeds.push([0, 0, Math.PI / 4], [W, 0, Math.PI * 0.75], [0, H, -Math.PI / 4], [W, H, -Math.PI * 0.75]);
-    edgeSeeds.sort(() => Math.random() - 0.5).forEach((s) => seed(s[0], s[1], s[2]));
-    // a few nuclei on scratches inside the pane: six-armed stars, later
-    for (let i = 0, m = reduced ? 3 : 7; i < m; i++) {
-      const x = rand(0.08, 0.92) * W, y = rand(0.08, 0.92) * H;
-      const t = tb(x, y);
-      if (t < 0.18 || t > 0.62) continue;
-      const a0 = rand(0, Math.PI);
-      const L = norm * rand(0.1, 0.2);
-      for (let k = 0; k < 6; k++) fern(x, y, a0 + (k * Math.PI) / 3, L, 0.35 + t * 0.6, 1);
-    }
-
-    // granular hoarfrost for the dense layer: needles, small six-armed stars
-    // and hexagonal plates, clustered (nucleation is patchy, not uniform)
-    const grains = [];
-    const want = reduced ? 2600 : 7000;
-    const ph = [rand(0, 6), rand(0, 6), rand(0, 6)];
-    const cluster = (x, y) => 0.55 + 0.45 * Math.sin(x / 53 + ph[0] + Math.sin(y / 71 + ph[1])) * Math.cos(y / 47 + ph[2] + Math.sin(x / 89));
-    for (let tries = 0; tries < want * 8 && grains.length < want; tries++) {
-      const x = Math.random() * W, y = Math.random() * H;
-      const t = tb(x, y);
-      if (Math.random() > Math.max(0, 1 - t / 0.5) * cluster(x, y)) continue;
-      const u = Math.random();
-      grains.push([x, y, rand(0.8, 3.2) * (1.1 - t), rand(0, Math.PI), u < 0.55 ? 1 : u < 0.85 ? 3 : 6]);
-    }
-    return { segs, grains, norm, tb };
+    return { gw, gh, T };
   }
 
-  /* Paint the grown frost into two textures: relief (R fern, G grain) and
-     arrival time (R, white = never). */
-  function frostTextures(W, H, fr) {
-    const s = Math.min(1, 1400 / W);
-    const TW = Math.round(W * s), TH = Math.round(H * s);
-    const mk = () => { const c = document.createElement('canvas'); c.width = TW; c.height = TH; return c; };
-    const hc = mk(), ac = mk();
-    // CPU-backed canvases: painted once, uploaded once; GPU raster of
-    // thousands of tiny strokes is far slower to flush
-    const hg = hc.getContext('2d', { willReadFrequently: true }), ag = ac.getContext('2d', { willReadFrequently: true });
-    const WIDTH = [1.5, 0.95, 0.6];
-    const BINS = 48;
-    const AMAX = 1.25;
-    const buckets = [];
-    for (const sg of fr.segs) {
-      const b = Math.min(BINS - 1, Math.floor((sg[5] / AMAX) * BINS));
-      const k = b * 3 + sg[4];
-      (buckets[k] || (buckets[k] = [])).push(sg);
-    }
-    const path = (g, list) => {
-      g.beginPath();
-      for (const sg of list) { g.moveTo(sg[0], sg[1]); g.lineTo(sg[2], sg[3]); }
-      g.stroke();
+  /* Grow the fern frost once. Coordinates are CSS px; arrival is growth time
+     s in 0..1. Returns flat typed arrays plus the draw order by arrival. */
+  function growFrost(W, H, red, Tat) {
+    const minD = Math.min(W, H);
+    // the feather scale grows with the screen, so a big display gets bigger
+    // barbs rather than four times the strokes
+    const sk = Math.max(1, minD / 800), wk = Math.sqrt(sk);
+    const LIMIT = red ? 26000 : 64000;
+    const GRAINS = red ? 1200 : 3200;
+    const CAP = LIMIT + GRAINS * 3;
+    const X0 = new Float32Array(CAP), Y0 = new Float32Array(CAP), X1 = new Float32Array(CAP), Y1 = new Float32Array(CAP);
+    const Wd = new Float32Array(CAP), A = new Float32Array(CAP);
+    let n = 0;
+    const seg = (x0, y0, x1, y1, w, a) => { X0[n] = x0; Y0[n] = y0; X1[n] = x1; Y1[n] = y1; Wd[n] = w; A[n] = a; n++; };
+
+    const CS = 3 * sk, cw = Math.ceil(W / CS) + 1, ch = Math.ceil(H / CS) + 1;
+    const occ = new Int32Array(cw * ch);
+    const cellOf = (x, y) => {
+      const i = (x / CS) | 0, j = (y / CS) | 0;
+      return i < 0 || j < 0 || i >= cw || j >= ch ? -1 : j * cw + i;
     };
-    // arrival: min over everything drawn ('darken')
-    ag.fillStyle = '#fff'; ag.fillRect(0, 0, TW, TH);
-    ag.setTransform(s, 0, 0, s, 0, 0);
-    ag.globalCompositeOperation = 'darken';
-    ag.lineCap = 'round';
-    buckets.forEach((list, k) => {
-      if (!list) return;
-      const b = Math.floor(k / 3), cls = k % 3;
-      const v = Math.round(((b + 0.5) / BINS) * 255);
-      ag.strokeStyle = `rgb(${v},${v},${v})`;
-      ag.lineWidth = WIDTH[cls] + 2.2;
-      path(ag, list);
+
+    const heap = [];
+    const hpush = (o) => {
+      let i = heap.length;
+      heap.push(o);
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heap[p].t <= o.t) break;
+        heap[i] = heap[p]; i = p;
+      }
+      heap[i] = o;
+    };
+    const hpop = () => {
+      const top = heap[0], end = heap.pop();
+      if (heap.length) {
+        let i = 0;
+        const L = heap.length;
+        for (;;) {
+          const l = 2 * i + 1;
+          if (l >= L) break;
+          const r = l + 1, c = r < L && heap[r].t < heap[l].t ? r : l;
+          if (heap[c].t >= end.t) break;
+          heap[i] = heap[c]; i = c;
+        }
+        heap[i] = end;
+      }
+      return top;
+    };
+
+    const STEP = [4 * sk, 3 * sk, 2.4 * sk];
+    const V = [minD * 0.62, minD * 0.34, minD * 0.22];        // tip speed per unit s, by depth
+    let ids = 1;
+    const tip = (x, y, ang, depth, cap, t, parent, w0) => hpush({
+      x, y, ang, depth, cap, t, parent, w0, id: ids++, len: 0, k: 0,
+      curv: depth === 0 ? rand(-0.004, 0.004) : rand(-0.002, 0.002),
+      bias: depth === 0 ? rand(-0.3, 0.3) : 0
     });
-    // relief: blurred ridge + sharp core, accumulated ('lighter')
-    hg.fillStyle = '#000'; hg.fillRect(0, 0, TW, TH);
-    hg.setTransform(s, 0, 0, s, 0, 0);
-    hg.globalCompositeOperation = 'lighter';
-    hg.lineCap = 'round';
-    const byCls = [[], [], []];
-    fr.segs.forEach((sg) => byCls[sg[4]].push(sg));
-    const grainPath = () => {
-      hg.beginPath();
-      for (const [x, y, r, a, kind] of fr.grains) {
-        if (kind === 6) {                    // hexagonal plate
-          for (let k = 0; k <= 6; k++) {
-            const px = x + Math.cos(a + (k * Math.PI) / 3) * r, py = y + Math.sin(a + (k * Math.PI) / 3) * r;
-            if (k) hg.lineTo(px, py); else hg.moveTo(px, py);
-          }
-          continue;
-        }
-        for (let k = 0; k < kind; k++) {     // needle, or a six-armed star
-          const rr = kind === 1 ? r * 1.6 : r;
-          const c = Math.cos(a + (k * Math.PI) / 3) * rr, d = Math.sin(a + (k * Math.PI) / 3) * rr;
-          hg.moveTo(x - c, y - d); hg.lineTo(x + c, y + d);
+
+    const sparks = [];
+    const endTip = (a) => { if (a.depth < 2 && Math.random() < 0.3) sparks.push([a.x, a.y, a.t, rand(0, TAU), rand(1.2, 2.6)]); };
+
+    // stems from the frame, longer and earlier towards the corners
+    const corner = (x, y) => 1 - clamp(Math.min(Math.hypot(x, y), Math.hypot(W - x, y), Math.hypot(x, H - y), Math.hypot(W - x, H - y)) / (minD * 0.4), 0, 1);
+    const seeds = [];
+    const edge = (len, mk) => { for (let u = rand(8, 50); u < len - 4; u += rand(40, 100)) seeds.push(mk(u)); };
+    edge(W, (u) => [u, rand(0, 3), Math.PI / 2]);
+    edge(W, (u) => [u, H - rand(0, 3), -Math.PI / 2]);
+    edge(H, (u) => [rand(0, 3), u, 0]);
+    edge(H, (u) => [W - rand(0, 3), u, Math.PI]);
+    for (const [x, y, ang] of seeds) {
+      const c = corner(x, y);
+      tip(x, y, ang + rand(-0.65, 0.65), 0, minD * rand(0.1, 0.38) * (1 + 0.6 * c),
+        rand(0, 0.24) * (1 - 0.7 * c), -1, rand(1.3, 1.9));
+    }
+    [[2, 2, Math.PI / 4], [W - 2, 2, Math.PI * 0.75], [2, H - 2, -Math.PI / 4], [W - 2, H - 2, -Math.PI * 0.75]].forEach(([x, y, a]) => {
+      tip(x, y, a + rand(-0.25, 0.1), 0, minD * rand(0.36, 0.52), rand(0, 0.04), -1, 2);
+      tip(x, y, a + rand(0.1, 0.3), 0, minD * rand(0.3, 0.45), rand(0, 0.06), -1, 1.8);
+    });
+    // a few stellar crystals on scratches inside the pane, later and small
+    for (let i = 0, m = red ? 2 : 6; i < m; i++) {
+      const x = rand(0.1, 0.9) * W, y = rand(0.1, 0.9) * H, T = Tat(x, y);
+      if (T < 0.3 || T > 0.78) continue;
+      const cid = ids++, c0 = cellOf(x, y);
+      if (c0 >= 0) occ[c0] = cid;
+      const a0 = rand(0, TAU), cap = minD * rand(0.03, 0.07), t0 = rand(0.25, 0.7);
+      for (let k = 0; k < 6; k++) tip(x, y, a0 + (k * Math.PI) / 3 + rand(-0.05, 0.05), 0, cap * rand(0.8, 1.15), t0, cid, 1.05);
+    }
+
+    while (heap.length && n < LIMIT) {
+      const a = hpop();
+      if (a.t > 1) break;                      // the queue is in time order
+      const d = a.depth, st = STEP[d];
+      if (d === 0) a.curv = clamp(a.curv + rand(-0.0012, 0.0012), -0.006, 0.006);
+      a.ang += a.curv * st + rand(-1, 1) * (d === 0 ? 0.035 : 0.05);
+      const nx = a.x + Math.cos(a.ang) * st, ny = a.y + Math.sin(a.ang) * st;
+      if (nx < -3 || ny < -3 || nx > W + 3 || ny > H + 3 || Tat(nx, ny) > (d === 0 ? 0.88 : 0.95)) { endTip(a); continue; }
+      const c1 = cellOf(nx, ny), cm = cellOf((a.x + nx) / 2, (a.y + ny) / 2);
+      if (a.len > st * 1.5) {
+        const o1 = c1 >= 0 ? occ[c1] : 0, om = cm >= 0 ? occ[cm] : 0;
+        if ((o1 && o1 !== a.id && o1 !== a.parent) || (om && om !== a.id && om !== a.parent)) { endTip(a); continue; }
+      }
+      if (c1 >= 0) occ[c1] = a.id;
+      if (cm >= 0) occ[cm] = a.id;
+      const dts = st / V[d];
+      seg(a.x, a.y, nx, ny, wk * a.w0 * Math.max(0.4, 1 - (a.len / a.cap) * 0.65), a.t + dts);
+      a.x = nx; a.y = ny; a.len += st; a.t += dts; a.k++;
+      if (a.len >= a.cap) { endTip(a); continue; }
+      // barbs, alternating sides: every step on a stem, every other on a barb
+      if (d < 2 && a.k > 1 && (d === 0 || a.k % 2 === 0)) {
+        const side = (a.k >> (d === 0 ? 0 : 1)) & 1 ? 1 : -1;
+        if (Math.random() < (d === 0 ? 0.86 + side * a.bias : 0.6)) {
+          tip(nx, ny, a.ang + side * (Math.PI / 3) * rand(0.9, 1.1), d + 1,
+            a.cap * (d === 0 ? rand(0.2, 0.38) : rand(0.3, 0.5)),
+            a.t + rand(0, 0.015), a.id, a.w0 * (d === 0 ? 0.56 : 0.66));
         }
       }
-      hg.stroke();
+      // now and then a stem splits in two
+      if (d === 0 && a.len > 40 * sk && Math.random() < 0.005) {
+        const sg = Math.random() < 0.5 ? 1 : -1;
+        tip(nx, ny, a.ang + sg * rand(0.35, 0.6), 0, (a.cap - a.len) * rand(0.6, 0.9), a.t, a.id, a.w0 * 0.85);
+        a.ang -= sg * rand(0.15, 0.3);
+      }
+      if (Math.random() < 0.012) sparks.push([nx, ny, a.t, rand(0, TAU), rand(0.9, 1.8)]);
+      hpush(a);
+    }
+
+    // hoarfrost grains in the thick band: needles and tiny stars, arriving
+    // with the thick front
+    for (let tries = 0, g = 0; tries < GRAINS * 8 && g < GRAINS; tries++) {
+      const x = Math.random() * W, y = Math.random() * H, T = Tat(x, y);
+      if (T > 0.5 || Math.random() > Math.pow(1 - T / 0.5, 1.5)) continue;
+      const arr = Math.max(0, (T - FT0) / FT1 + rand(-0.06, 0.02));
+      if (arr > 1) continue;
+      g++;
+      const a0 = rand(0, Math.PI);
+      if (Math.random() < 0.6) {
+        const r = rand(1, 3.2);
+        seg(x - Math.cos(a0) * r, y - Math.sin(a0) * r, x + Math.cos(a0) * r, y + Math.sin(a0) * r, rand(0.4, 0.7), arr);
+      } else {
+        const r = rand(1.2, 2.6);
+        for (let k = 0; k < 3; k++) {
+          const a = a0 + (k * Math.PI) / 3;
+          seg(x - Math.cos(a) * r, y - Math.sin(a) * r, x + Math.cos(a) * r, y + Math.sin(a) * r, 0.42, arr);
+        }
+      }
+    }
+
+    const order = new Uint32Array(n);
+    for (let i = 0; i < n; i++) order[i] = i;
+    order.sort((i, j) => A[i] - A[j]);
+    sparks.sort((p, q) => p[2] - q[2]);
+    return { X0, Y0, X1, Y1, Wd, A, order, count: n, sparks };
+  }
+
+  /* The two frosted plates, at glass resolution: fog (light blur, cooled)
+     and thick frost (heavy blur, whitened, grainy, packed at the frame). */
+  function frostPlates(snap, w, h) {
+    const light = mkCanvas(w, h), heavy = mkCanvas(w, h);
+    const lg = light.getContext('2d'), hg = heavy.getContext('2d');
+    if (snap) {
+      lg.drawImage(snap, 0, 0, w, h);                     // under the blur, so the borders do not go see-through
+      lg.filter = 'blur(2.2px) saturate(0.72) brightness(1.04)';
+      lg.drawImage(snap, 0, 0, w, h);
+      lg.filter = 'none';
+      lg.fillStyle = 'rgba(206,224,246,0.2)';
+      lg.fillRect(0, 0, w, h);
+      hg.fillStyle = 'rgb(226,235,246)';
+      hg.fillRect(0, 0, w, h);
+      hg.filter = 'blur(10px) saturate(0.45) brightness(1.08)';
+      hg.globalAlpha = 0.55;
+      hg.drawImage(snap, 0, 0, w, h);
+      hg.globalAlpha = 1;
+      hg.filter = 'none';
+    } else {
+      lg.fillStyle = 'rgba(224,235,249,0.34)';
+      lg.fillRect(0, 0, w, h);
+      hg.fillStyle = 'rgba(234,241,250,0.84)';
+      hg.fillRect(0, 0, w, h);
+    }
+    // frost packs densest against the frame
+    const e = Math.min(w, h) * 0.08;
+    const band = (x0, y0, x1, y1, rx, ry, rw, rh) => {
+      const gr = hg.createLinearGradient(x0, y0, x1, y1);
+      gr.addColorStop(0, 'rgba(246,250,255,0.75)');
+      gr.addColorStop(1, 'rgba(246,250,255,0)');
+      hg.fillStyle = gr;
+      hg.fillRect(rx, ry, rw, rh);
     };
-    // a ridge profile without ctx.filter (slow in software): wide faint
-    // strokes under a narrow strong one
-    byCls.forEach((list, cls) => { hg.strokeStyle = 'rgba(255,0,0,.36)'; hg.lineWidth = WIDTH[cls] * 2.8; path(hg, list); });
-    byCls.forEach((list, cls) => { hg.strokeStyle = 'rgba(255,0,0,.62)'; hg.lineWidth = WIDTH[cls]; path(hg, list); });
-    hg.strokeStyle = 'rgba(0,255,0,.5)'; hg.lineWidth = 1.0; grainPath();
-    return { hc, ac, AMAX };
-  }
-
-  const FRAG = `
-uniform sampler2D uH;      // relief: r fern ridges, g grain crystals
-uniform sampler2D uA;      // fern arrival time (r * uAmax), white = never
-uniform sampler2D uWipe;   // r: time of the last pointer wipe (0 = never)
-uniform float uF;          // growth front
-uniform float uCold;       // cold cast over the whole pane, 0..1
-uniform float uMelt;       // thaw progress, 0..1.3
-uniform float uWater;      // meltwater amount, 0..1
-uniform float uAcc;        // settled snow, 0..1
-uniform float uNorm, uAmax, uTotal, uWipeOn;
-uniform vec4 uCap[${MAX_CAPS}];
-uniform float uCapN;
-
-vec2 tc(vec2 p) { return vec2(p.x / uRes.x, 1.0 - p.y / uRes.y); }
-
-float baseT(vec2 p) {
-  float dx = max(0.0, min(p.x, uRes.x - p.x)), dy = max(0.0, min(p.y, uRes.y - p.y));
-  float e = dx * dy / (dx + dy + 1e-3) / uNorm;
-  float n = vnoise(p / 150.0) * 0.57 + vnoise(p / 74.0) * 0.29 + vnoise(p / 37.0) * 0.14;   // 3-octave fbm
-  return e + (n - 0.5) * 0.4 * smoothstep(0.0, 0.12, e);
-}
-
-vec3 pageBlur(vec2 p, float r) {
-  vec3 s = pageAt(p).rgb;
-  float a0 = hash12(p * 1.7) * 6.2831;
-  for (int i = 1; i < 12; i++) {
-    float fi = float(i);
-    float a = a0 + fi * 2.39996;
-    s += pageAt(p + vec2(cos(a), sin(a)) * r * sqrt(fi / 11.0)).rgb;
-  }
-  return s / 12.0;
-}
-
-// a bead of water: xy = lens sample offset (inverted image), z = mask, w = 0 centre .. 1 rim
-vec4 bead(vec2 p, float cell, float seed, float dens) {
-  vec2 id = floor(p / cell);
-  if (hash12(id * 1.37 + seed) > dens) return vec4(0.0);
-  vec2 c = (id + 0.22 + 0.56 * hash22(id + seed)) * cell;
-  float r = cell * (0.1 + 0.22 * hash12(id + seed + 9.1));
-  vec2 rel = p - c;
-  float d = length(rel * vec2(1.0, 0.92)) / r;
-  return vec4(-rel * 2.4, smoothstep(1.0, 0.8, d), d);
-}
-
-float saw(float b, float t) { return smoothstep(0.0, b, t) * smoothstep(1.0, b, t); }
-// meltwater runnel: stick-slip slide down a column, zig-zagging on its wet track
-vec4 runnel(vec2 p, float t, float cw, float seed) {
-  float ch = cw * 3.0;
-  float col = floor(p.x / cw);
-  float f = mix(0.35, 0.7, hash12(vec2(col, seed + 4.0)));
-  float yq = p.y / ch - t * f + hash12(vec2(col, seed));
-  vec2 id = vec2(col, floor(yq));
-  vec3 n = vec3(hash22(id * 1.13 + seed), hash12(id + seed * 2.7));
-  vec2 st = vec2(fract(p.x / cw) - 0.5, fract(yq));
-  float yy = p.y / cw * 1.3;
-  float x = (n.x - 0.5) * 0.5;
-  x += sin(yy + sin(yy * 0.7 + n.z * 6.0)) * (0.5 - abs(x)) * (n.z - 0.5) * 0.6;
-  float y = 0.94 - 0.86 * saw(0.85, fract(t * f + n.z));
-  vec2 rel = (st - vec2(x, y)) * vec2(cw, ch);
-  float r = cw * mix(0.12, 0.18, n.y);
-  float d = length(rel * vec2(1.0, 0.8)) / r;
-  vec4 o = vec4(-rel * 2.2, smoothstep(1.0, 0.8, d), d);
-  // beads left in the trail above it
-  float above = step(st.y, y) * smoothstep(y - 0.75, y - 0.1, st.y);
-  float row = floor(p.y / 8.0);
-  vec2 bc = vec2((x + 0.5) * cw + floor(p.x / cw) * cw, (row + 0.5) * 8.0);
-  float br = 1.2 + 2.0 * hash12(vec2(row, col + seed));
-  vec2 brel = p - bc;
-  float bd = length(brel) / br;
-  float bm = smoothstep(1.0, 0.75, bd) * above * step(0.35, hash12(vec2(row * 3.1, col)));
-  if (bm > o.z) o = vec4(-brel * 2.2, bm, bd);
-  return o;
-}
-
-void main() {
-  vec2 p = cssPos();
-  vec2 uv = tc(p);
-  float Tb = baseT(p);
-
-  // ---- frost thickness ---------------------------------------------------
-  float Fd = uF * 0.42;                                  // dense layer front
-  float dense = smoothstep(0.0, 0.07, Fd - Tb);
-  float age = clamp((Fd - Tb) / 0.25, 0.0, 1.0);
-  float haze = smoothstep(0.0, 0.2, uF * 0.62 - Tb) * 0.1;
-  vec4 hC = texture2D(uH, uv);
-  float arr = texture2D(uA, uv).r * uAmax;
-  float fernOn = smoothstep(arr, arr + 0.025, uF);
-  // patchy: real hoarfrost is thicker where it nucleated early, thin between
-  float patch = smoothstep(0.15, 0.85, vnoise(p / 46.0) * 0.65 + vnoise(p / 13.0) * 0.35);
-  float frost0 = clamp(dense * (0.3 + 0.25 * age + 0.3 * patch + 0.35 * hC.g) + fernOn * hC.r * 0.85, 0.0, 1.0);
-  float tau0 = clamp(frost0 + haze, 0.0, 1.0);
-
-  // pointer wipe, refreezing over ~5 s
-  float wipe = 0.0;
-  if (uWipeOn > 0.5) {
-    float wv = texture2D(uWipe, uv).r;
-    if (wv > 0.002) {
-      float wt = (wv * 255.0 - 1.0) / 254.0 * uTotal;
-      wipe = smoothstep(5.0, 0.6, uTime - wt);
-    }
-  }
-  tau0 *= 1.0 - 0.95 * wipe;
-  frost0 *= 1.0 - 0.95 * wipe;
-
-  // thaw: thin frost goes first, the thick cold frame last
-  float rank = clamp(tau0 * 0.3 + (1.0 - clamp(Tb * 1.5, 0.0, 1.0)) * 0.7, 0.0, 1.0);
-  float remain = 1.0 - smoothstep(rank, rank + 0.2, uMelt);
-  float tau = tau0 * remain;
-  float melted = frost0 * (1.0 - remain);
-
-  // ---- meltwater ---------------------------------------------------------
-  vec4 w = vec4(0.0);
-  // a wiped track stays wet: beads of condensate until it refreezes
-  float wetA = clamp(uWater * melted * 1.6 + 0.55 * wipe, 0.0, 1.0);
-  if (wetA > 0.01) {
-    w = bead(p, 15.0, 3.0, 0.8 * wetA);
-    vec4 b2 = bead(p + 7.0, 27.0, 11.0, 0.5 * wetA);
-    if (b2.z > w.z) w = b2;
-    if (uWater > 0.05 && melted > 0.2) {
-      vec4 rn = runnel(p, uTime, 54.0, 5.0);
-      rn.z *= smoothstep(0.2, 0.6, melted);
-      if (rn.z > w.z) w = rn;
-    }
-    w.z *= wetA;
-  }
-
-  // ---- relief normal -----------------------------------------------------
-  vec2 grad = vec2(0.0);
-  if (tau > 0.002) {                                    // clear glass: no relief to shade
-    vec2 px = vec2(1.6 / uRes.x, 0.0), py = vec2(0.0, 1.6 / uRes.y);
-    vec2 wgt = vec2(fernOn, dense * 0.45);
-    float hx1 = dot(texture2D(uH, uv + px).rg, wgt);
-    float hx0 = dot(texture2D(uH, uv - px).rg, wgt);
-    float hy1 = dot(texture2D(uH, uv - py).rg, wgt);   // texture v is flipped: -py is further DOWN the screen
-    float hy0 = dot(texture2D(uH, uv + py).rg, wgt);
-    grad = vec2(hx1 - hx0, hy1 - hy0) * 1.7 * remain;
-    grad += (vec2(vnoise(p / 4.0), vnoise(p / 4.0 + 31.0)) - 0.5) * 0.22 * dense * remain;
-  }
-  vec3 n = normalize(vec3(-grad, 1.0));
-  float slope = length(grad);
-
-  vec3 L = normalize(vec3(-0.5, -0.62, 0.6));
-  float shade = clamp(dot(n, L) - L.z, -0.5, 0.5);
-  float spec = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 70.0) * tau * 1.1;
-  // ice glitter: a few facets catch the light, twinkling slowly
-  vec2 gc = floor(p / 3.0);
-  float glint = step(0.988, hash12(gc)) * tau * (0.6 + 0.4 * sin(uTime * 2.0 + hash12(gc + 7.0) * 30.0));
-  spec += glint * 1.1 * smoothstep(0.2, 0.5, hC.r + hC.g);
-
-  float T = (1.0 - 0.7 * tau) * (1.0 - 0.36 * smoothstep(0.12, 0.9, slope) * tau);
-  vec3 S = vec3(0.62, 0.70, 0.80) * tau * (0.86 + 1.1 * shade);
-
-  // water beads: dark rim (light refracted away) + a highlight + caustic
-  float rim = smoothstep(0.55, 1.0, w.w) * w.z;
-  T *= 1.0 - 0.42 * rim;
-  vec2 wr = w.xy / 2.4;                               // = -rel
-  float hl = w.z * smoothstep(0.42, 0.0, length(w.w * normalize(-wr + 1e-4) - vec2(-0.3, -0.36))) ;
-  vec3 E = S + vec3(spec) + vec3(0.9, 0.95, 1.0) * hl * 0.55;
-
-  // ---- snow settled on the page's ledges ---------------------------------
-  float capA = 0.0; vec3 capC = vec3(1.0);
-  if (uAcc > 0.01) {
-    for (int i = 0; i < ${MAX_CAPS}; i++) {
-      if (float(i) >= uCapN) break;
-      vec4 c = uCap[i];
-      float u = (p.x - c.x) / c.z;
-      float dy = c.y - p.y;
-      if (u < 0.0 || u > 1.0 || dy < -1.5 || dy > c.w * 1.7) continue;
-      float prof = smoothstep(0.0, 0.07, u) * smoothstep(1.0, 0.93, u);
-      float h = c.w * uAcc * prof * (0.65 + 0.6 * vnoise(vec2(p.x / 11.0, float(i) * 7.3)));
-      float inside = smoothstep(h + 0.7, h - 0.7, dy) * smoothstep(-1.5, -0.5, dy);
-      if (inside > capA) {
-        float v = clamp(dy / max(h, 0.5), 0.0, 1.0);
-        vec3 body = mix(vec3(0.70, 0.78, 0.90), vec3(0.985, 0.993, 1.0), smoothstep(0.0, 0.75, v));
-        float edge = smoothstep(h - 1.8, h - 0.3, dy);
-        capC = mix(body, vec3(0.62, 0.70, 0.83), edge * 0.5);
-        capA = inside;
+    band(0, 0, 0, e, 0, 0, w, e);
+    band(0, h, 0, h - e, 0, h - e, w, e);
+    band(0, 0, e, 0, 0, 0, e, h);
+    band(w, 0, w - e, 0, w - e, 0, e, h);
+    // texture: micro-droplets in the fog, needle grain in the thick frost
+    const speckle = (g, count, rMax, lite, dark) => {
+      const pl = new Path2D(), pd = new Path2D();
+      for (let i = 0; i < count; i++) {
+        const x = Math.random() * w, y = Math.random() * h, r = Math.random() * rMax + 0.25;
+        const p = Math.random() < 0.7 ? pl : pd;
+        p.moveTo(x + r, y); p.arc(x, y, r, 0, TAU);
       }
+      g.fillStyle = lite; g.fill(pl);
+      g.fillStyle = dark; g.fill(pd);
+    };
+    speckle(lg, (w * h) / 60, 0.55, 'rgba(255,255,255,0.22)', 'rgba(60,90,130,0.06)');
+    hg.lineCap = 'round';
+    const nl = new Path2D(), nd = new Path2D();
+    for (let i = 0, m = (w * h) / 45; i < m; i++) {
+      const x = Math.random() * w, y = Math.random() * h, a = Math.random() * Math.PI, r = Math.random() * 1.6 + 0.3;
+      const p = Math.random() < 0.72 ? nl : nd;
+      p.moveTo(x - Math.cos(a) * r, y - Math.sin(a) * r); p.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
     }
+    hg.lineWidth = 0.6;
+    hg.strokeStyle = 'rgba(255,255,255,0.5)'; hg.stroke(nl);
+    hg.strokeStyle = 'rgba(70,100,140,0.14)'; hg.stroke(nd);
+    return { light, heavy };
   }
 
-  // cool white balance over the clear pane
-  vec3 wb = mix(vec3(1.0), vec3(0.955, 0.985, 1.03), uCold);
-
-  if (uHasPage > 0.5) {
-    vec3 B;
-    float r = 0.6 + 9.5 * dense * (0.5 + 0.5 * age) * remain + 3.0 * fernOn * hC.r * remain + 2.0 * haze;
-    vec2 refr = n.xy * (5.0 + 9.0 * tau) * tau;
-    if (tau > 0.01) B = pageBlur(p + refr, r);
-    else B = pageAt(p).rgb;
-    if (w.z > 0.01) B = mix(B, pageAt(p + w.xy).rgb, w.z);
-    float lum = dot(B, vec3(0.2126, 0.7152, 0.0722));
-    B = mix(B, vec3(lum), 0.4 * tau + 0.12 * uCold) * wb;
-    B = B * (1.0 - 0.03 * uCold) + vec3(0.015, 0.022, 0.035) * uCold;
-    B = mix(B, capC, capA);
-    vec3 col = B * T + E;
-    float strength = max(max(tau, capA), max(w.z, uCold));
-    gl_FragColor = vec4(min(col, vec3(1.0)), smoothstep(0.0, 0.01, strength));
-  } else {
-    // no snapshot: the same light budget as an alpha blend over the live page
-    float coldA = 0.07 * uCold;
-    float keep = T * (1.0 - capA) * (1.0 - coldA);
-    vec3 emit = T * (capA * capC + coldA * vec3(0.62, 0.76, 1.0)) + E;
-    float a = 1.0 - keep;
-    gl_FragColor = vec4(clamp(emit / max(a, 1e-3), 0.0, 1.0), clamp(a, 0.0, 1.0));
+  /* A water bead: a tiny inverted lens, dark rim where light is bent away,
+     a specular point top-left and a caustic bottom-right. */
+  function beadSprite() {
+    const S = 48, m = S / 2, r = m - 2;
+    const c = mkCanvas(S, S), g = c.getContext('2d');
+    const body = g.createRadialGradient(m - 3, m - 4, 1, m, m, r);
+    body.addColorStop(0, 'rgba(255,255,255,0.28)');
+    body.addColorStop(0.55, 'rgba(214,230,248,0.1)');
+    body.addColorStop(0.86, 'rgba(36,64,102,0.36)');
+    body.addColorStop(1, 'rgba(36,64,102,0)');
+    g.fillStyle = body;
+    g.beginPath(); g.arc(m, m, r, 0, TAU); g.fill();
+    const hl = g.createRadialGradient(m - 7, m - 8, 0, m - 7, m - 8, 5.5);
+    hl.addColorStop(0, 'rgba(255,255,255,0.95)');
+    hl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = hl; g.fillRect(0, 0, S, S);
+    const cs = g.createRadialGradient(m + 3, m + 10, 0, m + 3, m + 10, 8);
+    cs.addColorStop(0, 'rgba(255,255,255,0.42)');
+    cs.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = cs; g.fillRect(0, 0, S, S);
+    return c;
   }
-}
-`;
 
-  /* Flake sprites: a white one for dark backgrounds, a grey back-lit one for
-     bright backgrounds, each sharp / soft / defocused. */
-  function flakeSprites() {
-    const SZ = 40, mid = SZ / 2;
-    const tones = [
-      [[255, 255, 255, 1], [250, 252, 255, 0.95], [236, 243, 252, 0.55], [230, 238, 250, 0]],
-      [[255, 255, 255, 1], [226, 234, 246, 0.96], [140, 156, 184, 0.72], [140, 156, 184, 0]]
-    ];
-    const blurs = [0.25, 0.55, 0.9];
-    return tones.map((stops) => blurs.map((bl) => {
-      const c = document.createElement('canvas');
-      c.width = c.height = SZ;
-      const g = c.getContext('2d');
-      const core = 8 * (1 - bl) + 2;
-      const gr = g.createRadialGradient(mid, mid, 0, mid, mid, mid - 1);
-      gr.addColorStop(0, `rgba(${stops[0].join(',')})`);
-      gr.addColorStop(Math.min(0.9, (core / (mid - 1)) * 0.6), `rgba(${stops[1].join(',')})`);
-      gr.addColorStop(Math.min(0.95, core / (mid - 1) + bl * 0.25), `rgba(${stops[2].join(',')})`);
-      gr.addColorStop(1, `rgba(${stops[3].join(',')})`);
+  /* A glint on an ice facet: a soft core with a thin four-point flare. */
+  function glintSprite() {
+    const S = 40, m = S / 2;
+    const c = mkCanvas(S, S), g = c.getContext('2d');
+    const core = g.createRadialGradient(m, m, 0, m, m, 6);
+    core.addColorStop(0, 'rgba(255,255,255,1)');
+    core.addColorStop(0.4, 'rgba(240,248,255,0.55)');
+    core.addColorStop(1, 'rgba(240,248,255,0)');
+    g.fillStyle = core; g.fillRect(0, 0, S, S);
+    for (const [dx, dy] of [[1, 0], [0, 1]]) {
+      const gr = g.createLinearGradient(m - dx * m, m - dy * m, m + dx * m, m + dy * m);
+      gr.addColorStop(0, 'rgba(255,255,255,0)');
+      gr.addColorStop(0.5, 'rgba(255,255,255,0.9)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = gr;
-      g.fillRect(0, 0, SZ, SZ);
-      return c;
-    }));
+      if (dx) g.fillRect(0, m - 0.5, S, 1); else g.fillRect(m - 0.5, 0, 1, S);
+    }
+    return c;
   }
 
-  /* Luminance of the page on a coarse grid, to tone each flake. */
-  function lumGrid(snapshot) {
-    const GW = 64, GH = 36;
-    if (snapshot) {
+  /* Mean luminance of the snapshot (or the page background). */
+  function meanLum(snap) {
+    if (snap) {
       try {
-        const c = document.createElement('canvas');
-        c.width = GW; c.height = GH;
-        const g = c.getContext('2d', { willReadFrequently: true });
-        g.drawImage(snapshot, 0, 0, GW, GH);
-        const d = g.getImageData(0, 0, GW, GH).data;
-        const out = new Float32Array(GW * GH);
-        for (let i = 0; i < out.length; i++) {
-          out[i] = (0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2]) / 255;
-        }
-        return { GW, GH, at: (x, y, W, H) => out[clamp((y / H * GH) | 0, 0, GH - 1) * GW + clamp((x / W * GW) | 0, 0, GW - 1)] };
+        const c = mkCanvas(16, 9), g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(snap, 0, 0, 16, 9);
+        const d = g.getImageData(0, 0, 16, 9).data;
+        let s = 0;
+        for (let i = 0; i < d.length; i += 4) s += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        return s / (d.length / 4) / 255;
       } catch (err) { /* fall through */ }
     }
-    const L = pageLuminance();
-    return { at: () => L };
-  }
-
-  /* Ledges for settling snow: top edges of real elements, de-duplicated. */
-  function ledges(W, H) {
-    const out = [];
-    let list = [];
-    try { list = blocks({ max: 120, minSize: 60 }); } catch (err) { list = []; }
-    list.sort((a, b) => b.w - a.w);
-    const SOLID = /^(img|video|canvas|svg|picture|figure|button|input|textarea|select|table|pre|blockquote|article|section|aside|nav|header|footer)$/;
-    for (const b of list) {
-      if (out.length >= MAX_CAPS) break;
-      if (!SOLID.test(b.tag) || b.h < 24) continue;
-      const x = Math.max(0, b.x), x1 = Math.min(W, b.x + b.w), y = b.y;
-      if (x1 - x < 60 || y < 36 || y > H - 12) continue;
-      if (b.w > W * 0.96 && b.h > H * 0.6) continue;           // page-sized wrappers
-      const dup = out.some((c) => Math.abs(c[1] - y) < 8 &&
-        Math.min(c[0] + c[2], x1) - Math.max(c[0], x) > 0.4 * Math.min(c[2], x1 - x));
-      if (dup) continue;
-      out.push([x, y, x1 - x, 5 + Math.min(6, (x1 - x) / 80)]);
-    }
-    return out;
+    return pageLuminance();
   }
 
   function snowstorm(stage, css, ctx) {
     const W = window.innerWidth, H = window.innerHeight;
-    const f = ctx.fit(2600, 1900, 600);
-    const total = ctx.duration;
-    const THAW = f.intro + f.hold;
-    const red = ctx.reduced;
+    const total = ctx.duration, red = ctx.reduced;
+    const thawMs = clamp(total * 0.2, 750, 3600);
+    const THAW = total - thawMs;
+    const FADE = Math.min(500, thawMs * 0.4);
+    const snap = ctx.snapshot;
+    if (snap) lockScroll();                    // the glass shows the snapshot: keep it registered
 
-    const fr = growFrost(W, H, red);
+    /* ---- fields ------------------------------------------------------------ */
+    const G = clamp(Math.round(Math.min(W, H) / 170), 5, 12);
+    const { gw, gh, T: Tn } = coldField(W, H, G);
+    const cells = gw * gh;
+    const cellAt = (x, y) => clamp((y / G) | 0, 0, gh - 1) * gw + clamp((x / G) | 0, 0, gw - 1);
+    const Tat = (x, y) => Tn[cellAt(x, y)];
+    const halo = new Float32Array(cells);      // milky haze left by grown fronds
+    const wipe = new Float32Array(cells);      // 1 = just wiped, decays as it fogs back
+    const remain = new Float32Array(cells).fill(1);
+    const fr = growFrost(W, H, red, Tat);
 
-    /* ---- the frost layer: WebGL over the snapshot, or a CSS fallback ------- */
-    let fx = null;
-    try { fx = gl(stage, FRAG, { snapshot: ctx.snapshot }); } catch (err) {
-      console.warn('[Screenick] snowstorm shader, using fallback:', err);
-      fx = null;
-      stage.textContent = '';
+    /* ---- layers: frosted glass (half res), crystals (device px), beads ----- */
+    const Q = 0.5;
+    const glassCv = el('canvas');
+    glassCv.width = Math.max(1, Math.round(W * Q)); glassCv.height = Math.max(1, Math.round(H * Q));
+    glassCv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block;';
+    let bd = null;
+    if (!snap) {
+      // no snapshot: let the compositor blur the live page under the fog
+      bd = el('div', '', 'position:absolute;inset:0;-webkit-backdrop-filter:blur(5px) saturate(.7);backdrop-filter:blur(5px) saturate(.7);');
+      stage.appendChild(bd);
     }
-    let wipeCv = null, wipeG = null, wipeDirty = false, caps = [];
-    let fallback = null;
-    if (fx) {
-      if (ctx.snapshot) lockScroll();
-      const tex = frostTextures(W, H, fr);
-      fx.texture('uH', tex.hc, 1);
-      fx.texture('uA', tex.ac, 2);
-      fx.set('uNorm', fr.norm);
-      fx.set('uAmax', tex.AMAX);
-      fx.set('uTotal', total / 1000);
-      wipeCv = document.createElement('canvas');
-      wipeCv.width = Math.ceil(W / 4); wipeCv.height = Math.ceil(H / 4);
-      wipeG = wipeCv.getContext('2d');
-      wipeG.fillStyle = '#000'; wipeG.fillRect(0, 0, wipeCv.width, wipeCv.height);
-      wipeG.lineCap = 'round'; wipeG.lineJoin = 'round'; wipeG.lineWidth = 12;
-      wipeG.filter = 'blur(1.5px)';             // a soft fingertip, not a hard stencil
-      wipeG.globalCompositeOperation = 'lighten';
-      fx.texture('uWipe', wipeCv, 3);
-      fx.set('uWipeOn', 0);
-      caps = ledges(W, H);
-      const arr = new Float32Array(MAX_CAPS * 4);
-      caps.forEach((c, i) => arr.set(c, i * 4));
-      fx.set('uCap', arr, '4fv');
-      fx.set('uCapN', caps.length);
-    } else {
-      fallback = buildFallback(stage, css, W, H, fr, total);
-    }
+    stage.appendChild(glassCv);
+    const gg = glassCv.getContext('2d');
+    const GWc = glassCv.width, GHc = glassCv.height;
+    const scratch = mkCanvas(GWc, GHc), sc = scratch.getContext('2d');
+    const plates = frostPlates(snap, GWc, GHc);
+    const maskOf = () => {
+      const c = mkCanvas(gw, gh), g = c.getContext('2d');
+      const img = g.createImageData(gw, gh);
+      for (let i = 0; i < img.data.length; i += 4) { img.data[i] = img.data[i + 1] = img.data[i + 2] = 255; }
+      return { c, g, img, d: img.data };
+    };
+    const mF = maskOf(), mT = maskOf(), mM = maskOf();
+    const MW = gw * G * Q, MH = gh * G * Q;   // mask cells land exactly on the grid
 
-    /* ---- pointer wipes the frost ------------------------------------------- */
-    let t0 = performance.now(), lastPt = null, wipeOn = false;
-    if (fx) {
-      listen(window, 'pointermove', (e) => {
-        const now = (performance.now() - t0) / 1000;
-        if (now * 1000 > THAW) return;
-        const v = Math.round(1 + clamp(now / (total / 1000), 0, 1) * 254);
-        const x = e.clientX / 4, y = e.clientY / 4;
-        wipeG.strokeStyle = `rgb(${v},0,0)`;
-        wipeG.beginPath();
-        if (lastPt && Math.hypot(x - lastPt[0], y - lastPt[1]) < 60) wipeG.moveTo(lastPt[0], lastPt[1]);
-        else wipeG.moveTo(x, y);
-        wipeG.lineTo(x + 0.01, y);
-        wipeG.stroke();
-        lastPt = [x, y];
-        wipeDirty = true; wipeOn = true;
-      }, { passive: true });
-    }
+    const cr = canvasLayer(stage);
+    const cg = cr.g;
+    cg.lineCap = 'round';
+    const fxL = canvasLayer(stage);
+    const fg = fxL.g;
 
-    /* ---- snow ---------------------------------------------------------------- */
-    const snow = canvasLayer(stage);
-    const sg = snow.g;
-    const sprites = flakeSprites();
-    const lum = lumGrid(ctx.snapshot);
-    const flakes = [];
-    const N = Math.round(clamp((W * H) / 6500, 110, 300) * (red ? 0.4 : 1));
-    const vs = (H / 900) * (red ? 0.6 : 1);
-    for (let i = 0; i < N; i++) {
-      const z = Math.pow(Math.random(), 1.5);          // 0 far .. 1 near
-      flakes.push({
-        x: rand(-40, W + 40), y: rand(-H * 0.25, H), z,
-        r: 0.9 + 6.2 * z * z, v: (45 + 210 * z) * vs * rand(0.85, 1.15),
-        amp: (4 + 20 * z) * (red ? 0.4 : 1), w: rand(2.4, 6.5), ph: rand(0, 6.28),
-        lvl: z > 0.72 ? 2 : z > 0.42 ? 1 : 0, a: 0.55 + 0.35 * z, live: true
-      });
-    }
-    flakes.sort((a, b) => a.z - b.z);
+    // crystal shading: a refraction shadow under a bright core, a little
+    // stronger on bright pages where white alone would vanish
+    const lum = meanLum(snap);
+    const shadowCol = `rgba(28,56,96,${(0.2 + 0.2 * clamp((lum - 0.3) / 0.6, 0, 1)).toFixed(3)})`;
+    const bead = beadSprite();
+    const glint = glintSprite();
 
-    const sqrtEase = (u) => Math.pow(clamp(u, 0, 1), 0.72);
-    const smooth = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
-
-    loop((dt, t) => {
-      const done = t >= total;
-      const s = dt / 1000;
-
-      // growth front: fast nucleation, then diffusion-limited sqrt(t) slowdown
-      let F;
-      if (t < f.intro) F = 0.86 * sqrtEase(t / f.intro);
-      else F = 0.86 + 0.14 * Math.sqrt(clamp((t - f.intro) / Math.max(1, f.hold + f.outro * 0.3), 0, 1));
-      const cold = done ? 0 : Math.min(smooth(t / (1200 * f.k)), 1 - smooth((t - THAW) / f.outro));
-      const ou = clamp((t - THAW) / f.outro, 0, 1);
-      const melt = t < THAW ? 0 : 1.22 * Math.pow(clamp(ou / 0.7, 0, 1), 0.8);
-      const water = t < THAW ? 0 : smooth(ou / 0.15) * (1 - smooth((ou - 0.55) / 0.37));
-      const acc = (1 - Math.exp(-t / 5000)) * 0.75 + 0.25 * smooth(t / Math.max(1, THAW));
-      const accNow = acc * (1 - smooth(ou / 0.6));
-
-      if (fx) {
-        fx.set('uF', done ? 0 : F);
-        fx.set('uCold', cold);
-        fx.set('uMelt', done ? 2 : melt);
-        fx.set('uWater', done ? 0 : water);
-        fx.set('uAcc', done ? 0 : accNow);
-        if (wipeDirty) { fx.texture('uWipe', wipeCv, 3); wipeDirty = false; }
-        fx.set('uWipeOn', wipeOn ? 1 : 0);
-        fx.draw(t / 1000);
-      } else {
-        fallback.frame(t, F, cold, ou, done);
+    /* ---- crystals, drawn as they arrive ------------------------------------ */
+    const { X0, Y0, X1, Y1, Wd, A, order, count, sparks } = fr;
+    const NB = 8;
+    let cur = 0;
+    const growTo = (sNow) => {
+      if (cur >= count) return;
+      const P = [];
+      while (cur < count) {
+        const i = order[cur];
+        if (A[i] > sNow) break;
+        cur++;
+        const c = cellAt((X0[i] + X1[i]) * 0.5, (Y0[i] + Y1[i]) * 0.5);
+        if (wipe[c] > 0.25) continue;          // a wiped track stays clear of fronds
+        halo[c] = Math.min(1, halo[c] + 0.035 * Wd[i]);
+        const b = Math.min(NB - 1, Math.round(Wd[i] * 3));
+        const p = P[b] || (P[b] = new Path2D());
+        p.moveTo(X0[i], Y0[i]); p.lineTo(X1[i], Y1[i]);
       }
+      cg.save();
+      cg.translate(0.6, 0.8);
+      cg.strokeStyle = shadowCol;
+      P.forEach((p, b) => { if (p) { cg.lineWidth = b / 3 + 0.9; cg.stroke(p); } });
+      cg.restore();
+      cg.strokeStyle = 'rgba(232,243,255,0.15)';
+      P.forEach((p, b) => { if (p) { cg.lineWidth = (b / 3) * 2.6 + 1.2; cg.stroke(p); } });
+      cg.strokeStyle = 'rgba(255,255,255,0.93)';
+      P.forEach((p, b) => { if (p) { cg.lineWidth = Math.max(0.45, b / 3); cg.stroke(p); } });
+    };
 
-      // snow
-      sg.clearRect(0, 0, W, H);
-      if (!done) {
-        const stopping = t > THAW;
-        const fade = Math.min(smooth(t / (900 * f.k)), 1 - smooth((ou - 0.4) / 0.5));
-        const wind = (Math.sin(t / 3100) * 30 + Math.sin(t / 1270 + 2) * 16 +
-          Math.max(0, Math.sin(t / 5300 + 1)) * 34) * (red ? 0.4 : 1) * (H / 900);
-        for (const p of flakes) {
-          if (!p.live) continue;
-          p.ph += s * p.w * (0.6 + 0.4 * p.z);
-          p.y += p.v * s * (1 + 0.18 * Math.sin(p.ph * 0.5));
-          p.x += (wind * (0.3 + 0.9 * p.z)) * s + Math.cos(p.ph) * p.amp * p.w * 0.16 * s;
-          if (p.y > H + 12) {
-            if (stopping) { p.live = false; continue; }
-            p.y = -12 - Math.random() * 30; p.x = rand(-60, W + 60);
-          }
-          if (p.x < -70) p.x += W + 140; else if (p.x > W + 70) p.x -= W + 140;
-          const bgL = lum.at(p.x, p.y, W, H);
-          const k = clamp((bgL - 0.5) / 0.35, 0, 1);    // 0 = dark bg (white flake) .. 1 = bright bg (grey)
-          const rr = p.r * (p.lvl === 2 ? 1.9 : p.lvl === 1 ? 1.35 : 1.1);
-          const al = p.a * fade * (p.lvl === 2 ? 0.62 : 1);
-          if (k < 0.99) {
-            sg.globalAlpha = al * (1 - k);
-            sg.drawImage(sprites[0][p.lvl], p.x - rr, p.y - rr, rr * 2, rr * 2);
-          }
-          if (k > 0.01) {
-            sg.globalAlpha = al * k;
-            sg.drawImage(sprites[1][p.lvl], p.x - rr, p.y - rr, rr * 2, rr * 2);
-          }
+    /* ---- the wipe ---------------------------------------------------------- */
+    const R = 24;
+    let wipeLive = false, travel = 0, last = null;
+    const mouse = { x: W / 2, y: H / 2 };
+    const beads = [];
+    const markWipe = (x0, y0, x1, y1, rad, v) => {
+      const i0 = clamp(Math.floor((Math.min(x0, x1) - rad) / G), 0, gw - 1), i1 = clamp(Math.ceil((Math.max(x0, x1) + rad) / G), 0, gw - 1);
+      const j0 = clamp(Math.floor((Math.min(y0, y1) - rad) / G), 0, gh - 1), j1 = clamp(Math.ceil((Math.max(y0, y1) + rad) / G), 0, gh - 1);
+      const vx = x1 - x0, vy = y1 - y0, ll = vx * vx + vy * vy || 1;
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const px = (i + 0.5) * G, py = (j + 0.5) * G;
+          const u = clamp(((px - x0) * vx + (py - y0) * vy) / ll, 0, 1);
+          const d = Math.hypot(px - x0 - vx * u, py - y0 - vy * u);
+          const k = v * (1 - smooth((d - rad * 0.6) / (rad * 0.6)));
+          const c = j * gw + i;
+          if (k > wipe[c]) wipe[c] = k;
         }
-        sg.globalAlpha = 1;
       }
-      return !done;
+      wipeLive = true;
+    };
+    const erase = (path, width, alpha) => {
+      cg.save();
+      cg.globalCompositeOperation = 'destination-out';
+      cg.strokeStyle = `rgba(0,0,0,${alpha})`;
+      cg.lineWidth = width;
+      cg.stroke(path);
+      cg.restore();
+    };
+    const spawnBead = (x, y, r, slide) => {
+      if (beads.length >= 70) return;
+      beads.push({ x, y, r, vy: 0, stick: slide ? 0 : rand(0.3, 1.4), run: 0, life: rand(4, 7), a: 0 });
+    };
+    let frozen = true;
+    listen(window, 'pointermove', (e) => {
+      const x = e.clientX, y = e.clientY;
+      mouse.x = x; mouse.y = y;
+      if (!frozen) return;
+      const near = last && Math.hypot(x - last[0], y - last[1]) < 160;
+      const x0 = near ? last[0] : x, y0 = near ? last[1] : y;
+      last = [x, y];
+      const p = new Path2D();
+      p.moveTo(x0, y0); p.lineTo(x + 0.01, y);
+      erase(p, R * 2 + 10, 0.35);                // soft fingertip edge
+      erase(p, R * 2 - 8, 0.96);
+      markWipe(x0, y0, x, y, R, 1);
+      // the wiped water gathers into beads along the lower lip of the streak
+      travel += Math.hypot(x - x0, y - y0);
+      while (travel > 46) {
+        travel -= 46;
+        if (Math.random() < 0.55) spawnBead(x + rand(-R, R) * 0.8, y + R * rand(0.55, 0.85), rand(1.6, 3.2), false);
+      }
+    }, { passive: true });
+
+    /* ---- frame ------------------------------------------------------------- */
+    const compose = (cold) => {
+      gg.globalCompositeOperation = 'source-over';
+      gg.clearRect(0, 0, GWc, GHc);
+      gg.drawImage(plates.light, 0, 0);
+      gg.globalCompositeOperation = 'destination-in';
+      gg.drawImage(mF.c, 0, 0, gw, gh, 0, 0, MW, MH);
+      sc.globalCompositeOperation = 'source-over';
+      sc.clearRect(0, 0, GWc, GHc);
+      sc.drawImage(plates.heavy, 0, 0);
+      sc.globalCompositeOperation = 'destination-in';
+      sc.drawImage(mT.c, 0, 0, gw, gh, 0, 0, MW, MH);
+      gg.globalCompositeOperation = 'source-over';
+      gg.drawImage(scratch, 0, 0);
+      if (cold > 0.01) {                          // the whole pane runs a touch cold
+        gg.fillStyle = `rgba(176,204,238,${(0.06 * cold).toFixed(3)})`;
+        gg.fillRect(0, 0, GWc, GHc);
+      }
+    };
+
+    const GL = red ? 0.985 : 0.96;              // glint threshold: fewer, calmer with reduced motion
+    let bdKey = '';
+    loop((dt, t) => {
+      if (t >= total) return false;
+      const s = dt / 1000;
+      const thawing = t >= THAW;
+      const sNow = thawing ? 1 : Math.pow(t / THAW, 0.62);
+      const m = thawing ? clamp((t - THAW) / (thawMs * 0.85), 0, 1) : 0;
+      frozen = !thawing;
+      const cold = smooth(t / (THAW * 0.4)) * (1 - m);
+
+      if (!thawing) growTo(sNow);
+
+      // wiped glass fogs back over: clear for ~2 s, then refogs over ~2.5 s
+      if (wipeLive) {
+        let any = false;
+        const k = s / 4.5;
+        for (let c = 0; c < cells; c++) {
+          if (wipe[c] > 0) { wipe[c] = Math.max(0, wipe[c] - k); any = true; }
+        }
+        wipeLive = any;
+      }
+
+      // the masks
+      const Ft = FT0 + FT1 * sNow, Ff = FF0 + FF1 * sNow;
+      const DF = mF.d, DT = mT.d, DM = mM.d;
+      for (let c = 0, q = 3; c < cells; c++, q += 4) {
+        const T = Tn[c];
+        let th = smooth((Ft - T) / 0.09);
+        let fo = smooth((Ff - T) / 0.14) * 0.8;
+        const h = halo[c] * 0.8;
+        if (h > fo) fo = h;
+        if (th > fo) fo = th;
+        const w = wipe[c];
+        if (w > 0) { const k = 1 - 0.97 * smooth(w / 0.5); fo *= k; th *= k; }
+        if (thawing) {
+          // thin frost in the middle melts first, the thick frame last
+          const Tc = T < 0 ? 0 : T > 1 ? 1 : T;
+          const rem = 1 - smooth((m * 1.2 - (1 - Tc) * 0.9) / 0.2);
+          if (rem < remain[c]) remain[c] = rem;
+          fo *= remain[c]; th *= remain[c];
+          DM[q] = (1 - remain[c]) * 255;
+        }
+        DF[q] = fo * 255;
+        DT[q] = th * 255;
+      }
+      mF.g.putImageData(mF.img, 0, 0);
+      mT.g.putImageData(mT.img, 0, 0);
+      compose(cold);
+
+      if (bd) {
+        const a = (1 - Ff) * 92, key = a.toFixed(0) + '|' + m.toFixed(2);
+        if (key !== bdKey) {
+          bdKey = key;
+          const mk = `radial-gradient(ellipse farthest-corner at 50% 50%,transparent ${a.toFixed(1)}%,#000 ${(a + 26).toFixed(1)}%)`;
+          bd.style.webkitMaskImage = mk; bd.style.maskImage = mk;
+          bd.style.opacity = String(1 - smooth(m / 0.8));
+        }
+      }
+
+      // the crystals melt through the same mask
+      if (thawing) {
+        mM.g.putImageData(mM.img, 0, 0);
+        cg.save();
+        cg.globalCompositeOperation = 'destination-out';
+        cg.globalAlpha = clamp(dt / 160, 0, 1) * 0.6;
+        cg.drawImage(mM.c, 0, 0, gw, gh, 0, 0, gw * G, gh * G);
+        cg.restore();
+        // meltwater beads where the frost is going
+        const tries = Math.round((W * H) / 400000 * s * 60) + 1;
+        for (let i = 0; i < tries; i++) {
+          const x = Math.random() * W, y = Math.random() * H * 0.9, c = cellAt(x, y);
+          if (remain[c] > 0.2 && remain[c] < 0.8 && Tn[c] < Ff && Math.random() < 0.4) spawnBead(x, y, rand(1.3, 2.8), Math.random() < 0.5);
+        }
+      }
+
+      // beads: stick, slip, stick; each run cuts a clear track
+      fg.clearRect(0, 0, W, H);
+      if (beads.length) {
+        const track = new Path2D();
+        let hasTrack = false;
+        for (let i = beads.length - 1; i >= 0; i--) {
+          const b = beads[i];
+          b.life -= s;
+          b.a = Math.min(1, b.a + s * 6) * clamp(b.life / 0.8, 0, 1);
+          if (b.stick > 0) {
+            b.stick -= s;
+            if (b.stick <= 0) { b.vy = rand(45, 120) * (b.r / 2.4); b.run = rand(10, 60); }
+          } else {
+            const dy = b.vy * s;
+            const ox = b.x, oy = b.y;
+            b.y += dy;
+            b.x += Math.sin(b.y * 0.09 + b.r) * 0.12;
+            b.run -= dy;
+            track.moveTo(ox, oy); track.lineTo(b.x, b.y);
+            hasTrack = true;
+            markWipe(ox, oy, b.x, b.y, b.r * 1.6, 0.8);
+            if (b.run <= 0) b.stick = rand(0.25, 1.4);
+          }
+          if (b.life <= 0 || b.y > H + 10) { beads.splice(i, 1); continue; }
+          const sl = b.stick > 0 ? 1 : 1.25;
+          fg.globalAlpha = b.a * 0.9;
+          fg.drawImage(bead, b.x - b.r, b.y - b.r * sl, b.r * 2, b.r * 2 * sl);
+        }
+        fg.globalAlpha = 1;
+        if (hasTrack) erase(track, 3.2, 0.9);
+      }
+
+      // glints: a few facets catch the light; moving the pointer moves the
+      // light, so the sparkle travels across the ice
+      {
+        for (let i = 0; i < sparks.length; i++) {
+          const p = sparks[i];
+          if (p[2] > sNow - 0.02) break;
+          const c = cellAt(p[0], p[1]);
+          if (wipe[c] > 0.15 || remain[c] < 0.6) continue;
+          const v = Math.sin(p[3] + t * 0.0011 * p[4] + (p[0] - mouse.x) * 0.011 + (p[1] - mouse.y) * 0.008);
+          if (v < GL) continue;
+          const k = (v - GL) / (1 - GL);
+          const sz = (5 + 9 * k) * (p[4] / 1.8);
+          fg.globalAlpha = k * 0.85 * (1 - m);
+          fg.drawImage(glint, p[0] - sz, p[1] - sz, sz * 2, sz * 2);
+        }
+        fg.globalAlpha = 1;
+      }
+
+      stage.style.opacity = String(1 - smooth((t - (total - FADE)) / FADE));
+      return true;
     });
 
     return total;
-  }
-
-  /* Without WebGL: a frosted backdrop blur and the same dendrites drawn as
-     ice (dark refraction edge under a bright core, so it reads on white),
-     both behind a mask that grows in from the frame. */
-  function buildFallback(stage, css, W, H, fr, total) {
-    css(`
-${R} .sfx-cold{position:absolute;inset:0;background:rgba(150,190,240,.10);
- -webkit-backdrop-filter:saturate(.75) hue-rotate(-6deg);backdrop-filter:saturate(.75) hue-rotate(-6deg);}
-${R} .sfx-frosted{position:absolute;inset:0;background:rgba(190,212,236,.34);
- -webkit-backdrop-filter:blur(7px) saturate(.55);backdrop-filter:blur(7px) saturate(.55);}
-`);
-    const cold = div('sfx-cold');
-    stage.appendChild(cold);
-    const frosted = div('sfx-frosted');
-    stage.appendChild(frosted);
-    const cr = canvasLayer(stage);
-    const g = cr.g;
-    g.lineCap = 'round';
-    const WIDTH = [1.9, 1.15, 0.7];
-    [[2.4, 'rgba(52,78,118,.42)'], [0, 'rgba(255,255,255,.9)']].forEach(([extra, col]) => {
-      g.strokeStyle = col;
-      for (let d = 0; d < 3; d++) {
-        g.lineWidth = WIDTH[d] + extra;
-        g.beginPath();
-        fr.segs.forEach((s) => { if (s[4] === d) { g.moveTo(s[0], s[1]); g.lineTo(s[2], s[3]); } });
-        g.stroke();
-      }
-    });
-    const els = [frosted, cr.cv];
-    return {
-      frame(t, F, coldV, ou, done) {
-        cold.style.opacity = String(coldV);
-        const cover = done ? 0 : F * (1 - ou);
-        const inner = 100 - 46 * cover;
-        const m = `radial-gradient(farthest-corner at 50% 50%,transparent ${inner.toFixed(1)}%,#000 ${(inner + 20).toFixed(1)}%)`;
-        els.forEach((n) => { n.style.webkitMaskImage = m; n.style.maskImage = m; n.style.opacity = done ? '0' : '1'; });
-      }
-    };
   }
 
   sfx.register('snowstorm', snowstorm);

@@ -2,509 +2,353 @@
 (() => {
   const sfx = window.__screenick;
   if (!sfx || !sfx.kit) return;
-  // eslint-disable-next-line no-unused-vars
-  const { R, SPRING, SPRING_MS, rand, rint, pick, clamp, svgFrom, el, div, later, listen, loop, canvasLayer, envelope, easeOut3, easeIn2, shake, breathe, pageLuminance, gl, lockScroll, blocks } = sfx.kit;
+  const { R, clamp, div, later, loop, canvasLayer, pageLuminance, gl, lockScroll } = sfx.kit;
 
   /* ========================================================================
-   * 6. SCREEN CRACK: a dropped phone, rendered through the real page.
+   * SCREEN CRACK: what a real cracked cover glass looks like.
    *
-   *    MODEL. A cracked screen is two damaged layers, and both act on the
-   *    actual pixels underneath.
+   *    Real broken glass is mostly hard to see. What you actually notice:
+   *      - a small crushed spot at the impact: frosted powder, micro-cracks,
+   *        a few chipped flakes;
+   *      - radial cracks running outward, gently curved, forking at 20-45
+   *        degrees, and stopping dead where they meet another crack (a crack
+   *        front cannot cross a free surface);
+   *      - concentric "spiderweb" arcs between neighbouring radials, dense at
+   *        the impact and thinning out with distance;
+   *      - every crack is a hairline that catches light: a bright line on
+   *        the flank that faces the light, a faint dark line on the other,
+   *        and whole stretches nearly invisible where the crack runs parallel
+   *        to the light;
+   *      - the page shifts by a pixel or so across each crack, because each
+   *        laminated shard tilts very slightly.
+   *    Restraint is the point: no LCD ink, no rainbow fringes, no big
+   *    displacement. Precise hairlines and light are what sell it.
    *
-   *    GLASS. Cover glass breaks from the impact point with radial cracks,
-   *    concentric chords (hoop stress), branching where the crack front runs
-   *    fast, and a pulverised core. A crack front in soda-lime glass tops out
-   *    around 1500 m/s (0.4-0.6 of the Rayleigh wave speed), so the whole
-   *    pattern exists within a frame or two. Each crack is a sub-micron air
-   *    gap with chipped, bevelled flanks, which makes it an optical element:
-   *      - the page is REFRACTED across it (offset along the face normal),
-   *        with dispersion, so red and blue separate into thin fringes;
-   *      - the bevel that faces the light glints and the opposite bevel falls
-   *        into shadow, so you see a specular line on one flank only;
-   *      - on a bright page the gap scatters light away and reads grey; on a
-   *        dark page it is the only thing reflecting, so it reads silver;
-   *      - the crushed core is a frosted powder that blurs and whitens what
-   *        is under it, ringed by fragments that grow with distance.
-   *    The panel is laminated to the glass, so shards cannot slide. They only
-   *    tilt a fraction of a degree, which shows as a sub-pixel to 3px
-   *    refraction step at each crack and a faint per-shard sheen. A broken-
-   *    mirror shift would be wrong.
+   *    GEOGRAPHY is procedural and seeded per run. Cracks are grown as random
+   *    walkers through a spatial hash so they terminate on other cracks.
    *
-   *    PANEL. Under the glass the LCD itself is broken: liquid crystal bleeds
-   *    out of ruptured cells as an opaque black amoeba with a violet/amber
-   *    fringe that actually covers content, row/column driver failures draw
-   *    hard saturated lines across the whole screen that ignore the cracks,
-   *    pressure leaves a rainbow mura, and the backlight leaks around the
-   *    impact.
-   *
-   *    RENDERING. The fracture geometry is rasterised once into textures:
-   *    crack core (R), a blurred halo (G) whose gradient is the face normal,
-   *    and the ink field (B), plus a half-resolution shard map labelled by
-   *    flood fill (each connected shard gets a random tilt). Everything else
-   *    happens in one fragment shader over the page snapshot. Nothing is
-   *    uploaded per frame. Without a snapshot or WebGL, an SVG/CSS rendering
-   *    of the same geometry is drawn over the live page.
+   *    RENDERING. Hairlines are drawn on a 2D canvas at device pixel ratio,
+   *    progressively, as the crack front races out (~150-300ms). With a page
+   *    snapshot and WebGL, a shader underneath redraws the page with a per-
+   *    shard sub-2px offset (shards labelled by flood fill) and a blurred,
+   *    fragmented crush zone. Without them the same canvas sits over the
+   *    live page.
    * ====================================================================== */
 
-  /* ---- fracture geometry: shared by both renderers ------------------------ */
-  function fracture(W, H) {
-    // Real phones break on a corner far more often than face-on, and a corner
-    // origin gives a sweeping quarter-fan rather than a symmetric poster star.
-    const corner = Math.random() < 0.68;
-    let ox, oy, spanLo, spanHi;
-    if (corner) {
-      const cx = Math.random() < 0.5 ? 0 : 1, cy = Math.random() < 0.5 ? 0 : 1;
-      ox = cx ? W - rand(-30, 70) : rand(-30, 70);
-      oy = cy ? H - rand(-30, 70) : rand(-30, 70);
-      const mid = Math.atan2(H / 2 - oy, W / 2 - ox);
-      spanLo = mid - 1.15; spanHi = mid + 1.15;
-    } else {
-      ox = rand(0.22, 0.78) * W; oy = rand(0.2, 0.72) * H;
-      spanLo = 0; spanHi = Math.PI * 2;
-    }
-    const reach = Math.max(
-      Math.hypot(ox, oy), Math.hypot(W - ox, oy),
-      Math.hypot(ox, H - oy), Math.hypot(W - ox, H - oy)
-    );
-    const rc = rand(11, 19);                          // pulverised core radius
-
-    /* radials. Heavy jitter on the gaps. Evenly spaced spokes read as a
-       starburst. */
-    const n = rint(7, 14);
-    const gap = (spanHi - spanLo) / n;
-    const spokes = [];
-    for (let i = 0; i < n; i++) {
-      const a0 = spanLo + (i + 0.5) * gap + rand(-0.38, 0.38) * gap;
-      const len = reach * rand(0.42, 1.05);
-      let a = a0, r = rc;
-      const pts = [[ox + Math.cos(a) * rc, oy + Math.sin(a) * rc]];
-      while (r < len) {
-        a += rand(-0.115, 0.115);                     // 3-8 degrees per step
-        r += reach * rand(0.022, 0.05);
-        pts.push([ox + Math.cos(a) * r, oy + Math.sin(a) * r]);
-      }
-      spokes.push({ pts, len: Math.min(r, len), a: a0 });
-    }
-    spokes.sort((p, q) => p.a - q.a);
-
-    /* branches: inner third only, 30-45 degrees */
-    const branches = [];
-    spokes.forEach((sp) => {
-      for (let k = 0, f = rint(1, 3); k < f; k++) {
-        const at = Math.max(1, Math.round(sp.pts.length * rand(0.06, 0.3)));
-        if (at >= sp.pts.length - 1) continue;
-        const p = sp.pts[at], q = sp.pts[at - 1];
-        let a = Math.atan2(p[1] - q[1], p[0] - q[0]) +
-                (Math.random() < 0.5 ? -1 : 1) * rand(0.52, 0.79);
-        let r = 0;
-        const len = (sp.len - Math.hypot(p[0] - ox, p[1] - oy)) * rand(0.2, 0.46);
-        const pts = [p];
-        while (r < len) {
-          a += rand(-0.1, 0.1);
-          r += reach * rand(0.02, 0.045);
-          pts.push([p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r]);
-        }
-        if (pts.length > 1) branches.push({ pts, w: 1.15 });
-      }
-    });
-
-    /* concentric chords, at geometrically growing radii. This is what turns
-       a star into a shatter, and the growth gives the density gradient: tiny
-       cells at the impact, big ones far out. */
-    const radiusOf = (p) => Math.hypot(p[0] - ox, p[1] - oy);
-    const atRadius = (pts, tr) => {
-      let best = 1, bd = Infinity;
-      for (let i = 1; i < pts.length; i++) {
-        const d = Math.abs(radiusOf(pts[i]) - tr);
-        if (d < bd) { bd = d; best = i; }
-      }
-      return pts[best];
+  /* ---- seeded randomness -------------------------------------------------- */
+  function rng(seed) {
+    let a = seed >>> 0;
+    const next = () => {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
-    const rings = [];
-    const radii = [];
-    for (let r = rc * 1.5; r < reach * 0.98; r *= rand(1.42, 1.72)) radii.push(r);
-    radii.forEach((tr, ri) => {
-      const near = tr < rc * 5;                       // dense cluster near impact
-      if (!near && Math.random() < 0.14) return;
-      const from = rint(0, n - 1), run = near ? n + 1 : rint(3, n + 1);
-      for (let k = 0; k < run; k++) {
-        const A = spokes[(from + k) % n], B = spokes[(from + k + 1) % n];
-        if (!A || !B || A === B) continue;
-        if (radiusOf(A.pts[A.pts.length - 1]) < tr) continue;
-        if (radiusOf(B.pts[B.pts.length - 1]) < tr) continue;
-        const a = atRadius(A.pts, tr), b = atRadius(B.pts, tr);
-        const span = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (span > reach * 0.4) continue;             // never a ruled 400px line
-        const j = 0.07 * span;
-        rings.push({
-          pts: [a, [(a[0] + b[0]) / 2 + rand(-j, j), (a[1] + b[1]) / 2 + rand(-j, j)], b],
-          w: near ? 1.2 : (ri < 4 ? 1.35 : 0.95)
-        });
-      }
-    });
+    next.r = (lo, hi) => lo + next() * (hi - lo);
+    next.i = (lo, hi) => Math.floor(lo + next() * (hi - lo + 1));
+    next.g = () => (next() + next() + next() - 1.5) * 1.15;   // ~N(0,1)
+    return next;
+  }
+  // smooth 1D noise along a crack, 0..1
+  const hash = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+  const noise1 = (id, s) => {
+    const k = Math.floor(s), f = s - k, u = f * f * (3 - 2 * f);
+    return hash(id, k) * (1 - u) + hash(id, k + 1) * u;
+  };
+  const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 
-    /* slivers, micro-cracks and the fragment cluster */
-    const extra = [];
-    // Long thin wedges trapped between two near-parallel radials.
-    for (let i = 0; i < n; i++) {
-      const A = spokes[i], B = spokes[(i + 1) % n];
-      if (Math.abs(B.a - A.a) > gap * 1.1) continue;
-      if (Math.random() < 0.45) continue;
-      const r0 = rand(rc * 2, reach * 0.4), r1 = r0 * rand(1.5, 2.6);
-      if (radiusOf(A.pts[A.pts.length - 1]) < r1) continue;
-      extra.push({ pts: [atRadius(A.pts, r0), atRadius(B.pts, r1)], w: 0.9, op: 0.5, sep: true });
-    }
-    // Hair-thin secondary cracking inside the bigger outer cells.
-    for (let i = 0; i < 22; i++) {
-      const a = rand(spanLo, spanHi), r = rand(reach * 0.3, reach * 0.9);
-      const x = ox + Math.cos(a) * r, y = oy + Math.sin(a) * r;
-      if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
-      const d = rand(0, Math.PI * 2), l = rand(18, 62);
-      extra.push({ pts: [[x, y], [x + Math.cos(d) * l, y + Math.sin(d) * l]], w: 0.75, op: rand(0.16, 0.34) });
-    }
-    // The pulverised ring: dozens of tiny fragments hugging the crush zone.
-    for (let i = 0; i < 34; i++) {
-      const a = rand(0, Math.PI * 2), b = a + rand(-0.7, 0.7);
-      const r0 = rc * rand(0.9, 2.4), r1 = r0 * rand(1.3, 2.4);
-      extra.push({
-        pts: [[ox + Math.cos(a) * r0, oy + Math.sin(a) * r0], [ox + Math.cos(b) * r1, oy + Math.sin(b) * r1]],
-        w: 1, op: rand(0.5, 1), sep: true
+  /* ---- spatial hash of crack segments: lets a growing crack stop on another */
+  function makeGrid(W) {
+    const C = 16, cols = Math.ceil((W + 64) / C) + 8;
+    const map = new Map();
+    const key = (cx, cy) => (cy + 4) * cols + (cx + 4);
+    const cells = (ax, ay, bx, by, fn) => {
+      const x0 = Math.floor(Math.min(ax, bx) / C), x1 = Math.floor(Math.max(ax, bx) / C);
+      const y0 = Math.floor(Math.min(ay, by) / C), y1 = Math.floor(Math.max(ay, by) / C);
+      for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) fn(key(cx, cy));
+    };
+    return {
+      add(ax, ay, bx, by, id, i) {
+        const sg = { ax, ay, bx, by, id, i };
+        cells(ax, ay, bx, by, (k) => { let l = map.get(k); if (!l) map.set(k, (l = [])); l.push(sg); });
+      },
+      // first intersection of a->b with an existing segment, or null
+      hit(ax, ay, bx, by, id, i, parent) {
+        let best = 2;
+        const rx = bx - ax, ry = by - ay;
+        cells(ax, ay, bx, by, (k) => {
+          const l = map.get(k);
+          if (!l) return;
+          for (let n = 0; n < l.length; n++) {
+            const q = l[n];
+            if (q.id === id && q.i >= i - 2) continue;
+            if (i < 2 && q.id === parent) continue;
+            const sx = q.bx - q.ax, sy = q.by - q.ay;
+            const den = rx * sy - ry * sx;
+            if (Math.abs(den) < 1e-9) continue;
+            const qx = q.ax - ax, qy = q.ay - ay;
+            const t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
+            if (t > 1e-4 && t <= 1 && u >= 0 && u <= 1 && t < best) best = t;
+          }
+        });
+        return best <= 1 ? [ax + rx * best, ay + ry * best] : null;
+      }
+    };
+  }
+
+  /* ---- one impact: crush zone, radials + forks, spiderweb arcs ------------ */
+  function growImpact(rnd, grid, W, H, ox, oy, scale, idBase) {
+    const reach = Math.max(Math.hypot(ox, oy), Math.hypot(W - ox, oy), Math.hypot(ox, H - oy), Math.hypot(W - ox, H - oy));
+    const rc = rnd.r(5, 9) * Math.sqrt(scale);            // crushed core radius
+    const cracks = [];
+    const queue = [];
+
+    // If the impact is near an edge, cracks into the bezel are pointless:
+    // spread the radials over the on-screen half-plane only.
+    const toC = Math.atan2(H / 2 - oy, W / 2 - ox);
+    const edgeD = Math.min(ox, oy, W - ox, H - oy);
+    const span = edgeD < 90 ? Math.PI * 1.25 : Math.PI * 2;
+    const a0 = span < 6 ? toC - span / 2 : rnd.r(0, 6.283);
+    const n = Math.round(rnd.i(9, 15) * (span < 6 ? 0.75 : 1) * (scale < 1 ? 0.75 : 1));
+    for (let k = 0; k < n; k++) {
+      const a = a0 + (k + 0.5 + rnd.r(-0.4, 0.4)) * span / n;
+      queue.push({
+        x: ox + Math.cos(a) * rc, y: oy + Math.sin(a) * rc, h: a, s: rc, depth: 0, parent: -1,
+        kind: 0, a0: a, len: reach * scale * rnd.r(0.3, 1.15)
       });
     }
 
-    /* ribbons: width(s) = wmax * sqrt(s/L) behind the tip: blunt nearly all
-       the way, needle-sharp only at the very end. A linear taper is the tell. */
-    const ribbon = (pts, wmax, widthAt) => {
-      const lft = [], rgt = [], cum = [0];
-      for (let i = 1; i < pts.length; i++) {
-        cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const grow = (w) => {
+      const id = idBase + cracks.length;
+      const c = { id, kind: w.kind, a0: w.a0, pts: [[w.x, w.y, w.s]] };
+      cracks.push(c);
+      let x = w.x, y = w.y, h = w.h, s = w.s, L = 0;
+      let curv = rnd.r(-1, 1) * 0.0012;
+      for (let i = 0; L < w.len && i < 900; i++) {
+        const d = Math.hypot(x - ox, y - oy);
+        const step = clamp(2.5 + d * 0.01, 2.5, 10);
+        curv = clamp(curv + (rnd() - 0.5) * 0.0005, -0.0018, 0.0018);
+        h += curv * step + rnd.g() * 0.035 * Math.sqrt(step / 5);
+        if (rnd() < 0.006 * step / 5) h += rnd.r(-0.16, 0.16);    // a small kink
+        if (w.steer) h = w.steer(x, y, h);
+        let nx = x + Math.cos(h) * step, ny = y + Math.sin(h) * step;
+        // radials leave the crush zone together; don't let them stop each other
+        const hit = (w.kind === 0 && d < rc * 2.5) ? null : grid.hit(x, y, nx, ny, id, i, w.parent);
+        if (hit) { nx = hit[0]; ny = hit[1]; }
+        grid.add(x, y, nx, ny, id, i);
+        const dl = Math.hypot(nx - x, ny - y);
+        s += dl; L += dl;
+        c.pts.push([nx, ny, s]);
+        if (hit || nx < -8 || ny < -8 || nx > W + 8 || ny > H + 8) break;
+        x = nx; y = ny;
+        // fork: likelier near the impact, where the front runs fastest
+        if (w.depth < 3 && i > 2 && w.kind !== 2) {
+          const pb = (0.004 * Math.exp(-d / (reach * 0.2)) + 0.0007) * step * (w.depth ? 0.55 : 1);
+          if (rnd() < pb) {
+            const sg = rnd() < 0.5 ? -1 : 1, ang = rnd.r(0.35, 0.78);   // 20-45 degrees
+            queue.push({ x, y, h: h + sg * ang, s, depth: w.depth + 1, parent: id, kind: 1, len: (w.len - L) * rnd.r(0.2, 0.75) });
+            h -= sg * ang * 0.25;                                       // the parent deflects a little
+          }
+        }
       }
-      const L = cum[cum.length - 1] || 1;
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i];
-        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-        let dx = b[0] - a[0], dy = b[1] - a[1];
-        const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-        const w = Math.max(0.3, wmax * widthAt(cum[i] / L)) / 2;
-        lft.push((p[0] - dy * w).toFixed(1) + ' ' + (p[1] + dx * w).toFixed(1));
-        rgt.push((p[0] + dy * w).toFixed(1) + ' ' + (p[1] - dx * w).toFixed(1));
-      }
-      return 'M' + lft.join(' L') + ' L' + rgt.reverse().join(' L') + 'Z';
     };
-    const oneTip = (t) => Math.sqrt(Math.max(0, 1 - t));
-    const twoTip = (t) => Math.sqrt(Math.max(0, 1 - Math.abs(2 * t - 1) * 0.92));
+    while (queue.length) grow(queue.shift());
 
-    // Alpha wanders along every crack. Constant alpha looks drawn, not broken.
-    const chunked = (pts, wmax, fn, base) => {
-      const out = [];
-      const step = Math.max(2, Math.round(pts.length / rint(2, 4)));
-      let op = clamp(base * rand(0.55, 1), 0.12, 1);
-      for (let i = 0; i < pts.length - 1; i += step) {
-        const seg = pts.slice(i, Math.min(pts.length, i + step + 1));
-        if (seg.length < 2) continue;
-        const t0 = i / (pts.length - 1), t1 = Math.min(1, (i + step) / (pts.length - 1));
-        out.push({ d: ribbon(seg, wmax, (u) => fn(t0 + u * (t1 - t0))), op: op.toFixed(2) });
-        op = clamp(op * rand(0.62, 1.5), 0.12, 1);
+    // spiderweb arcs between angularly neighbouring radials, dense near the core
+    const radials = cracks.filter((c) => c.kind === 0).sort((p, q) => p.a0 - q.a0);
+    const full = span > 6;
+    const rings = [];
+    for (let r = rc * rnd.r(2.2, 3); r < reach * scale * 0.55; r *= rnd.r(1.3, 1.6)) rings.push(r);
+    rings.forEach((r, k) => {
+      const p = 0.92 * Math.exp(-k * 0.32) + 0.04;
+      for (let i = 0; i < radials.length; i++) {
+        if (!full && i === radials.length - 1) break;
+        if (rnd() > p) continue;
+        const A = radials[i], B = radials[(i + 1) % radials.length];
+        const gap = Math.abs(angDiff(B.a0, A.a0)) || 0.5;
+        const rT = r * rnd.r(0.85, 1.15);
+        if (gap * rT > 380 || gap > 1.4) continue;
+        const j = A.pts.findIndex((q) => Math.hypot(q[0] - ox, q[1] - oy) >= rT);
+        if (j < 1) continue;
+        const P = A.pts[j];
+        const phi = Math.atan2(P[1] - oy, P[0] - ox);
+        const bow = rnd.r(1.5, 5);
+        queue.push({
+          x: P[0], y: P[1], s: P[2], h: phi + Math.PI / 2 + rnd.r(-0.15, 0.15), depth: 3, parent: A.id, kind: 2,
+          len: gap * rT * 1.5 + 15,
+          steer: (x, y, h) => {
+            const ph = Math.atan2(y - oy, x - ox), rho = Math.hypot(x - ox, y - oy);
+            const want = ph + Math.PI / 2 - clamp((rT - rho) / rT * bow, -0.7, 0.7);
+            return h + angDiff(want, h) * 0.3;
+          }
+        });
       }
-      return out;
-    };
-    const parts = [];
-    spokes.forEach((sp) => parts.push(...chunked(sp.pts, 2.2, oneTip, 0.92)));
-    branches.forEach((b) => parts.push(...chunked(b.pts, b.w, oneTip, 0.8)));
-    rings.forEach((r) => parts.push(...chunked(r.pts, r.w, twoTip, 0.85)));
-    extra.forEach((e) => parts.push({ d: ribbon(e.pts, e.w, twoTip), op: e.op.toFixed(2) }));
-
-    // Polylines that actually separate glass into shards (for the shard map).
-    const lines = [].concat(
-      spokes.map((s) => s.pts), branches.map((b) => b.pts), rings.map((r) => r.pts),
-      extra.filter((e) => e.sep).map((e) => e.pts)
-    );
-
-    /* panel damage: an amoeba, not a circle. Several lobes and one long
-       finger, elongated by gravity, anchored where the cells ruptured. */
-    const blob = (() => {
-      const k = rint(9, 12), rx = rand(90, 180), ry = rx * rand(0.55, 0.95);
-      const P = [];
-      for (let i = 0; i < k; i++) {
-        const a = (i / k) * Math.PI * 2;
-        const f = rand(0.72, 1) * (Math.random() < 0.18 ? rand(1.35, 1.9) : 1);  // a finger
-        P.push([Math.cos(a) * rx * f, Math.sin(a) * ry * f]);
-      }
-      let d = `M${P[0][0].toFixed(1)} ${P[0][1].toFixed(1)}`;
-      for (let i = 1; i <= k; i++) {
-        const p = P[i % k], q = P[i - 1];
-        d += ` Q${(q[0] * 1.06).toFixed(1)} ${(q[1] * 1.06).toFixed(1)} ` +
-             `${((p[0] + q[0]) / 2).toFixed(1)} ${((p[1] + q[1]) / 2).toFixed(1)}`;
-      }
-      return { d: d + 'Z', rx };
-    })();
-
-    // Driver damage: hard saturated lines across the full screen that ignore
-    // the crack geometry entirely. Clustered, never evenly spaced.
-    const LINE = ['#00FF66', '#FF2E9A', '#FFFFFF', '#000000', '#00E5FF', '#FF3B30'];
-    const bands = [];
-    for (let c = 0, clusters = rint(1, 3); c < clusters; c++) {
-      let x = rand(0.06, 0.94) * W;
-      for (let i = 0, m = rint(2, 4); i < m; i++) {
-        bands.push({ x, w: Math.random() < 0.75 ? 1 : rint(2, 4), c: pick(LINE), o: rand(0.6, 1) });
-        x += rand(3, 90) * (Math.random() < 0.5 ? -1 : 1);
-      }
-    }
-    const hBands = [];
-    for (let i = 0, m = rint(0, 2); i < m; i++) {
-      hBands.push({ y: rand(0.08, 0.92) * H, h: rint(1, 5), c: pick(LINE), o: rand(0.5, 0.9) });
-    }
-    const mura = { x: ox - rand(140, 260), y: oy - rand(90, 170), w: rand(280, 520), h: rand(150, 300) };
-
-    return { ox, oy, rc, reach, parts, lines, blob, bands, hBands, mura };
-  }
-
-  /* ---- timing shared by both renderers ----------------------------------- */
-  const RACE = 90;                 // crack front: effectively instant
-  const BLEED_AT = 160, BLEED_MS = 900;
-  const INTRO = BLEED_AT + BLEED_MS, OUTRO = 700;
-
-  function crack(stage, css, ctx) {
-    const W = window.innerWidth, H = window.innerHeight;
-    const G = fracture(W, H);
-    let fx = null;
-    if (ctx.snapshot) {
-      try { fx = gl(stage, FRAG, { snapshot: ctx.snapshot }); } catch (err) { fx = null; }
-      if (!fx) stage.textContent = '';
-    }
-    return fx ? crackGl(stage, css, ctx, G, fx) : crackSvg(stage, css, ctx, G);
-  }
-
-  /* ---- hard impact shake: bigger and sharper than the kit's default ------ */
-  const impact = (stage, css, ctx) => {
-    if (ctx.reduced) return;
-    css(`@keyframes sfx-crk-shake{0%{transform:translate3d(0,0,0)}
-5%{transform:translate3d(-15px,9px,0) rotate(-.55deg)}13%{transform:translate3d(12px,-8px,0) rotate(.45deg)}
-22%{transform:translate3d(-9px,-5px,0) rotate(-.2deg)}33%{transform:translate3d(7px,5px,0) rotate(.18deg)}
-45%{transform:translate3d(-4px,3px,0)}58%{transform:translate3d(3px,-2px,0)}72%{transform:translate3d(-1.5px,1px,0)}
-86%{transform:translate3d(.6px,-.4px,0)}100%{transform:translate3d(0,0,0)}}`);
-    stage.style.animation = 'sfx-crk-shake 620ms cubic-bezier(.2,.7,.3,1) both';
-  };
-
-  /* ======================================================================
-   * WebGL path: optics on the real page
-   * ==================================================================== */
-  const FRAG = `
-uniform sampler2D uCrack;   // R crack core, G halo, B ink field
-uniform sampler2D uShard;   // RG shard tilt (0.5 = none)
-uniform vec2 uO, uLight, uMuraC, uMuraS;
-uniform float uRc, uReach, uFront, uInk, uInkR, uLinesOn, uMura, uBloom, uMix;
-uniform vec4 uLines[10];    // pos, width, horizontal?, opacity
-uniform vec3 uLineCol[10];
-
-vec4 ck(vec2 p) { return texture2D(uCrack, vec2(p.x / uRes.x, 1.0 - p.y / uRes.y)); }
-float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
-
-void main() {
-  vec2 p = cssPos();
-  vec3 clean = pageAt(p).rgb;
-  if (uMix <= 0.0) { gl_FragColor = vec4(clean, 1.0); return; }
-
-  vec2 dv = p - uO;
-  float d = length(dv);
-  // the fracture front, slightly ragged
-  float rev = clamp((uFront - d - vnoise(p * 0.04) * 60.0) / 30.0, 0.0, 1.0);
-
-  vec4 c0 = ck(p);
-  float core = c0.r * rev;
-  float halo = c0.g * rev;
-  // halo gradient = the bevel normal, pointing into the crack
-  const float E = 1.25;
-  vec2 grad = vec2(ck(p + vec2(E, 0.0)).g - ck(p - vec2(E, 0.0)).g,
-                   ck(p + vec2(0.0, E)).g - ck(p - vec2(0.0, E)).g) / (2.0 * E) * rev;
-  float gl = length(grad);
-  vec2 nn = gl > 1e-4 ? grad / gl : vec2(0.0);
-
-  // laminated shards: a tiny tilt each, more near the impact
-  vec2 tilt = (texture2D(uShard, vUv).rg - 0.5) * 2.0 * rev;
-  float nearO = exp(-d / (uReach * 0.16));
-  vec2 off = tilt * (0.3 + 1.3 * nearO) + grad * 6.0;
-
-  // refraction with dispersion: blue bends more than red
-  vec2 disp = grad * 5.0 + tilt * 0.25 * nearO;
-  vec3 col = vec3(pageAt(p + off - disp).r, pageAt(p + off).g, pageAt(p + off + disp).b);
-  float L0 = luma(col);
-  float bright = smoothstep(0.22, 0.62, L0);
-
-  /* ---- panel (under the glass) ---------------------------------------- */
-  if (uInk > 0.0 && d < uInkR) {
-    // ragged, fingering edge: the crystal wicks along cell rows unevenly
-    vec2 warp = (vec2(fbm(p * 0.018), fbm(p * 0.018 + 31.7)) - 0.5) * 70.0 + vec2(0.0, (vnoise(p * vec2(0.09, 0.012)) - 0.5) * 26.0);
-    float iv = ck(p + warp).b + (vnoise(p * 0.08) - 0.5) * 0.05;
-    float thr = 1.0 - 0.5 * uInk;
-    float ink = smoothstep(thr, thr + 0.025, iv);
-    float rim = smoothstep(thr - 0.16, thr, iv) * (1.0 - ink);
-    vec3 fringe = mix(vec3(0.62, 0.40, 0.12), vec3(0.24, 0.12, 0.48), smoothstep(thr - 0.16, thr - 0.03, iv));
-    col = mix(col, fringe * (0.3 + 0.5 * L0), rim * 0.9);
-    float teal = smoothstep(0.02, 0.0, abs(iv - thr + 0.004)) * 0.5;
-    col = mix(col, vec3(0.06, 0.36, 0.31), teal * (1.0 - ink));
-    vec3 inkCol = vec3(0.016, 0.018, 0.035) + vec3(0.03, 0.01, 0.05) * fbm(p * 0.02 + 7.0);
-    col = mix(col, inkCol, ink);
-  }
-  if (uMura > 0.0) {
-    vec2 mq = (p - uMuraC) / uMuraS;
-    float mm = exp(-dot(mq, mq) * 1.8) * uMura;
-    if (mm > 0.004) {
-      vec3 rb = hue(atan(mq.y, mq.x) / 6.2832 + fbm(p * 0.008) * 0.8);
-      col = mix(col, col * (0.55 + 0.9 * rb), mm * 0.4);
-    }
-  }
-  if (uBloom > 0.0) {
-    col += vec3(1.0, 0.95, 0.88) * uBloom * 0.28 * exp(-d / (uRc * 5.5));
-  }
-  if (uLinesOn > 0.0) {
-    for (int i = 0; i < 10; i++) {
-      vec4 Ln = uLines[i];
-      if (Ln.w <= 0.0) continue;
-      float pos = Ln.z > 0.5 ? p.y : p.x;
-      float on = step(Ln.x - 0.01, pos) * step(pos, Ln.x + Ln.y - 0.01);
-      col = mix(col, uLineCol[i], on * Ln.w);
-    }
-  }
-
-  /* ---- glass (on top) -------------------------------------------------- */
-  // the gap: scatters light away on bright content, glints on dark
-  col = mix(col, col * 0.3 + 0.07, core * 0.9 * bright);
-  col += core * (1.0 - bright) * vec3(0.58, 0.61, 0.66);
-  // the bevel facing the light glints, the other falls into shadow
-  float band = smoothstep(0.2, 0.55, halo) * (1.0 - c0.r);
-  float facing = dot(nn, uLight);
-  float spark = 0.35 + 0.65 * smoothstep(0.45, 0.85, vnoise(p * 0.11));
-  float spec = pow(max(facing, 0.0), 4.0) * band * spark;
-  float shade = pow(max(-facing, 0.0), 4.0) * band;
-  vec3 specCol = mix(vec3(1.0), hue(fract(dot(p, vec2(0.013, 0.009)))), 0.25);
-  col += specCol * spec * (0.34 + 0.4 * (1.0 - bright));
-  col *= 1.0 - shade * 0.2;
-  // each shard reflects the room a little differently
-  col += dot(tilt, uLight) * 0.03 * (1.0 - 0.6 * bright);
-
-  // pulverised core + the ring of fragments around it
-  float crushR = uRc * 5.5;
-  if (d < crushR && rev > 0.0) {
-    float cs = 2.5 + d * 0.16;
-    vec4 v = voronoi(p / cs);
-    float ring = 1.0 - smoothstep(uRc * 1.6, crushR, d);
-    float edge = (1.0 - smoothstep(0.0, 0.1, v.y)) * ring * rev;
-    col = mix(col, col * 0.45 + 0.08, edge * 0.75 * bright);
-    col += edge * (1.0 - bright) * 0.45;
-    col += (hash12(v.zw) - 0.5) * 0.14 * ring * rev;
-    float fr = (1.0 - smoothstep(uRc * 0.9, uRc * 2.4, d + (fbm(p * 0.09) - 0.5) * uRc * 1.4)) * rev;
-    if (fr > 0.0) {
-      vec3 bl = vec3(0.0);
-      for (int k = 0; k < 8; k++) {
-        float a = float(k) * 0.785398 + hash12(p) * 0.6;
-        bl += pageAt(p + vec2(cos(a), sin(a)) * 3.5).rgb;
-      }
-      bl /= 8.0;
-      vec3 powder = bl * 0.55 + vec3(0.86, 0.89, 0.93) * 0.45 + (hash12(floor(p)) - 0.5) * 0.08;
-      col = mix(col, powder, fr * 0.92);
-    }
-  }
-
-  gl_FragColor = vec4(clamp(mix(clean, col, uMix), 0.0, 1.0), 1.0);
-}
-`;
-
-  const hexRgb = (h) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
-
-  /* Rasterise the crack geometry: R core, G halo (blurred), B ink field. */
-  function crackTexture(G, W, H, dpr) {
-    const mk = () => {
-      const c = document.createElement('canvas');
-      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
-      const g = c.getContext('2d');
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      return { c, g };
-    };
-    const main = mk();
-    main.g.fillStyle = '#000';
-    main.g.fillRect(0, 0, W, H);
-    main.g.globalCompositeOperation = 'lighter';
-    G.parts.forEach((pt) => {
-      main.g.fillStyle = `rgb(${Math.round(255 * pt.op)},0,0)`;
-      main.g.fill(new Path2D(pt.d));
     });
+    while (queue.length) grow(queue.shift());
 
-    // halo: the crack polylines stroked wide, then blurred into a soft ridge
-    const halo = mk();
-    halo.g.strokeStyle = 'rgb(0,255,0)';
-    halo.g.lineCap = 'round'; halo.g.lineJoin = 'round';
-    G.lines.forEach((pts) => {
-      halo.g.lineWidth = pts.length > 3 ? 2.6 : 1.8;
-      halo.g.beginPath();
-      halo.g.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i < pts.length; i++) halo.g.lineTo(pts[i][0], pts[i][1]);
-      halo.g.stroke();
-    });
-    main.g.setTransform(1, 0, 0, 1, 0, 0);
-    main.g.filter = `blur(${(2.2 * dpr).toFixed(1)}px)`;
-    main.g.drawImage(halo.c, 0, 0);
-
-    // ink field: high at the rupture, ~0.55 at the blob's rim, blurred out
-    const ink = mk();
-    ink.g.translate(G.ox, G.oy);
-    const gr = ink.g.createRadialGradient(0, 0, 0, 0, 0, G.blob.rx * 1.9);
-    gr.addColorStop(0, 'rgb(0,0,255)');
-    gr.addColorStop(0.5, 'rgb(0,0,190)');
-    gr.addColorStop(1, 'rgb(0,0,140)');
-    ink.g.fillStyle = gr;
-    ink.g.fill(new Path2D(G.blob.d));
-    main.g.filter = `blur(${(12 * dpr).toFixed(1)}px)`;
-    main.g.drawImage(ink.c, 0, 0);
-    main.g.filter = 'none';
-    return main.c;
+    let smax = 0;
+    cracks.forEach((c) => { smax = Math.max(smax, c.pts[c.pts.length - 1][2]); });
+    return { ox, oy, rc, reach: reach * scale, cracks, smax };
   }
 
-  /* Shard map at half resolution: flood-fill the regions the cracks enclose
-     and give each one a small random tilt. Crack pixels take a neighbour's
-     label, so the refraction step sits on the crack line itself. */
-  function shardTexture(G, W, H) {
-    const sw = Math.max(2, Math.round(W / 2)), shh = Math.max(2, Math.round(H / 2));
+  /* ---- turn geometry into sorted draw ops -------------------------------- */
+  function buildOps(rnd, imp, L, lumAt) {
+    const ops = [];
+    const { ox, oy, rc, reach } = imp;
+    const kB = (x, y) => 1.15 - 0.5 * lumAt(x, y);        // highlights carry dark content
+    const kD = (x, y) => 0.3 + 1.1 * lumAt(x, y);         // dark flank carries light content
+
+    // crush zone first (s = 0)
+    const crush = { k: 2, s: 0, frost: [], micro: [], dust: [] };
+    for (let i = 0; i < 6; i++) {
+      crush.frost.push([ox + rnd.g() * rc * 0.25, oy + rnd.g() * rc * 0.25, rc * rnd.r(0.7, 1.25)]);
+    }
+    // a tight mesh, not a starburst: mostly tangential links between short
+    // radial ticks, cells growing with distance from the centre
+    for (let i = 0, m = Math.round(55 * rc / 7); i < m; i++) {
+      const a = rnd.r(0, 6.283), rho = rc * (0.3 + 1.9 * Math.pow(rnd(), 1.3));
+      const dir = a + (rnd() < 0.6 ? Math.PI / 2 : 0) + rnd.r(-0.35, 0.35);
+      const l = (1.2 + rho / rc * 1.6) * rnd.r(0.35, 0.65);
+      const x = ox + Math.cos(a) * rho, y = oy + Math.sin(a) * rho;
+      const dx = Math.cos(dir) * l, dy = Math.sin(dir) * l;
+      crush.micro.push([x - dx, y - dy, x + dx, y + dy,
+        rnd.r(0.15, 0.5) * kB(x, y), rnd.r(0.15, 0.4) * kD(x, y)]);
+    }
+    for (let i = 0; i < 110; i++) {
+      const a = rnd.r(0, 6.283), rho = Math.abs(rnd.g()) * rc * 0.9;
+      crush.dust.push([ox + Math.cos(a) * rho, oy + Math.sin(a) * rho, rnd.r(0.4, 1.1), rnd() < 0.7, rnd.r(0.25, 0.7)]);
+    }
+    ops.push(crush);
+
+    imp.cracks.forEach((c) => {
+      const pts = c.pts;
+      const N = pts.length;
+      if (N < 2) return;
+      const Ltot = pts[N - 1][2] - pts[0][2];
+      const nScale = rnd.r(25, 70);
+      const aBase = c.kind === 2 ? rnd.r(0.55, 0.95) : c.kind === 1 ? rnd.r(0.6, 1) : rnd.r(0.75, 1);
+      for (let j = 1; j < N; j++) {
+        const a = pts[j - 1], b = pts[j];
+        let ux = b[0] - a[0], uy = b[1] - a[1];
+        const len = Math.hypot(ux, uy);
+        if (len < 0.05) continue;
+        ux /= len; uy /= len;
+        let nx = -uy, ny = ux;
+        let f = nx * L[0] + ny * L[1];
+        if (f < 0) { nx = -nx; ny = -ny; f = -f; }          // n points at the light
+        const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+        const d = Math.hypot(mx - ox, my - oy);
+        const near = Math.exp(-d / (reach * 0.12));
+        const along = a[2] - pts[0][2];
+        const tip = clamp((Ltot - along) / 45, 0.3, 1);
+        // visibility wanders along the crack; some stretches nearly vanish
+        const v = noise1(c.id, a[2] / nScale);
+        const m = (0.12 + 0.88 * clamp((v - 0.2) / 0.55, 0, 1)) * tip * aBase * (0.6 + 0.4 * Math.exp(-d / (reach * 0.35)));
+        const glint = Math.pow(f, 1.6);
+        const ab = (0.1 + 0.8 * glint) * m * kB(mx, my);
+        const ad = (0.26 + 0.3 * (1 - glint)) * m * kD(mx, my);
+        if (ab < 0.015 && ad < 0.015) continue;
+        const w = (0.45 + 0.75 * near) * (0.75 + 0.25 * tip) * (c.kind === 2 ? 0.85 : 1);
+        const op = {
+          k: 0, s: a[2], ax: a[0], ay: a[1], bx: b[0], by: b[1], nx, ny, w,
+          sb: `rgba(255,255,255,${clamp(ab, 0, 1).toFixed(3)})`,
+          sd: `rgba(14,16,20,${clamp(ad, 0, 1).toFixed(3)})`
+        };
+        ops.push(op);
+        // chipped flakes along cracks near the impact
+        if (d < rc * 10 && rnd() < 0.2 * (1 - d / (rc * 10))) {
+          const sz = rnd.r(1.2, 4.2) * (1 - d / (rc * 13));
+          const side = rnd() < 0.5 ? 1 : -1;
+          const t = rnd();
+          const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t;
+          const poly = [
+            [px - ux * sz * 0.6, py - uy * sz * 0.6],
+            [px + ux * sz * 0.6, py + uy * sz * 0.6],
+            [px + ux * sz * rnd.r(-0.1, 0.4) + nx * side * sz * rnd.r(0.5, 1), py + uy * sz * rnd.r(-0.1, 0.4) + ny * side * sz * rnd.r(0.5, 1)],
+            [px - ux * sz * rnd.r(0.1, 0.5) + nx * side * sz * rnd.r(0.3, 0.8), py - uy * sz * rnd.r(0.1, 0.5) + ny * side * sz * rnd.r(0.3, 0.8)]
+          ];
+          ops.push({ k: 1, s: a[2] + 0.1, poly, lit: side > 0, fa: rnd.r(0.12, 0.3) * kB(px, py), ea: rnd.r(0.35, 0.7) });
+        }
+      }
+    });
+    ops.sort((p, q) => p.s - q.s);
+    return ops;
+  }
+
+  function drawOp(g, o) {
+    if (o.k === 0) {
+      const ob = o.w * 0.42, od = o.w * 0.48;
+      g.lineWidth = o.w * 0.95; g.strokeStyle = o.sd;
+      g.beginPath(); g.moveTo(o.ax - o.nx * od, o.ay - o.ny * od); g.lineTo(o.bx - o.nx * od, o.by - o.ny * od); g.stroke();
+      g.lineWidth = o.w * 0.8; g.strokeStyle = o.sb;
+      g.beginPath(); g.moveTo(o.ax + o.nx * ob, o.ay + o.ny * ob); g.lineTo(o.bx + o.nx * ob, o.by + o.ny * ob); g.stroke();
+    } else if (o.k === 1) {
+      const P = o.poly;
+      g.beginPath(); g.moveTo(P[0][0], P[0][1]);
+      for (let i = 1; i < P.length; i++) g.lineTo(P[i][0], P[i][1]);
+      g.closePath();
+      g.fillStyle = `rgba(236,240,246,${o.fa.toFixed(3)})`; g.fill();
+      g.lineWidth = 0.5;
+      g.strokeStyle = o.lit ? `rgba(255,255,255,${o.ea.toFixed(3)})` : `rgba(14,16,20,${(o.ea * 0.6).toFixed(3)})`;
+      g.beginPath(); g.moveTo(P[1][0], P[1][1]); g.lineTo(P[2][0], P[2][1]); g.lineTo(P[3][0], P[3][1]); g.stroke();
+    } else if (o.k === 2) {
+      o.frost.forEach(([x, y, r]) => {
+        const gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, 'rgba(238,242,247,.3)');
+        gr.addColorStop(0.55, 'rgba(232,237,244,.13)');
+        gr.addColorStop(1, 'rgba(232,237,244,0)');
+        g.fillStyle = gr;
+        g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
+      });
+      g.lineWidth = 0.5;
+      o.micro.forEach(([ax, ay, bx, by, ab, ad]) => {
+        g.strokeStyle = `rgba(14,16,20,${ad.toFixed(3)})`;
+        g.beginPath(); g.moveTo(ax + 0.3, ay + 0.3); g.lineTo(bx + 0.3, by + 0.3); g.stroke();
+        g.strokeStyle = `rgba(255,255,255,${ab.toFixed(3)})`;
+        g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+      });
+      o.dust.forEach(([x, y, sz, white, a]) => {
+        g.fillStyle = white ? `rgba(255,255,255,${a.toFixed(2)})` : `rgba(20,22,26,${(a * 0.6).toFixed(2)})`;
+        g.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+      });
+    }
+  }
+
+  /* ---- shard map (half res): flood-fill regions, give each a tiny offset -- */
+  function shardMap(rnd, impacts, W, H) {
+    const sw = Math.max(2, Math.round(W / 2)), sh = Math.max(2, Math.round(H / 2));
     const c = document.createElement('canvas');
-    c.width = sw; c.height = shh;
-    const g = c.getContext('2d', { willReadFrequently: true });   // CPU canvas: one cheap readback
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, sw, shh);
+    c.width = sw; c.height = sh;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff'; g.fillRect(0, 0, sw, sh);
     g.scale(0.5, 0.5);
-    g.strokeStyle = '#000';
-    g.lineWidth = 2.2;
-    g.lineCap = 'round'; g.lineJoin = 'round';
-    G.lines.forEach((pts) => {
-      g.beginPath();
-      g.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.strokeStyle = '#000'; g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round';
+    impacts.forEach((imp) => imp.cracks.forEach((cr) => {
+      g.beginPath(); g.moveTo(cr.pts[0][0], cr.pts[0][1]);
+      for (let i = 1; i < cr.pts.length; i++) g.lineTo(cr.pts[i][0], cr.pts[i][1]);
       g.stroke();
-    });
-    const img = g.getImageData(0, 0, sw, shh);
-    const px = img.data;
-    const N = sw * shh;
-    const lab = new Int32Array(N).fill(-1);
-    const stack = new Int32Array(N);
-    const sizes = [];
+    }));
+    const img = g.getImageData(0, 0, sw, sh);
+    const px = img.data, N = sw * sh;
+    const lab = new Int32Array(N).fill(-1), stack = new Int32Array(N);
+    const size = [], cx = [], cy = [];
     for (let i = 0; i < N; i++) {
-      if (lab[i] !== -1 || px[i * 4] < 128) continue;
-      const id = sizes.length;
-      let top = 0, count = 0;
+      if (lab[i] !== -1 || px[i * 4] < 160) continue;
+      const id = size.length;
+      let top = 0, cnt = 0, sx = 0, sy = 0;
       stack[top++] = i; lab[i] = id;
       while (top) {
         const k = stack[--top];
-        count++;
         const x = k % sw, y = (k / sw) | 0;
-        if (x > 0 && lab[k - 1] === -1 && px[(k - 1) * 4] >= 128) { lab[k - 1] = id; stack[top++] = k - 1; }
-        if (x < sw - 1 && lab[k + 1] === -1 && px[(k + 1) * 4] >= 128) { lab[k + 1] = id; stack[top++] = k + 1; }
-        if (y > 0 && lab[k - sw] === -1 && px[(k - sw) * 4] >= 128) { lab[k - sw] = id; stack[top++] = k - sw; }
-        if (y < shh - 1 && lab[k + sw] === -1 && px[(k + sw) * 4] >= 128) { lab[k + sw] = id; stack[top++] = k + sw; }
+        cnt++; sx += x; sy += y;
+        if (x > 0 && lab[k - 1] === -1 && px[(k - 1) * 4] >= 160) { lab[k - 1] = id; stack[top++] = k - 1; }
+        if (x < sw - 1 && lab[k + 1] === -1 && px[(k + 1) * 4] >= 160) { lab[k + 1] = id; stack[top++] = k + 1; }
+        if (y > 0 && lab[k - sw] === -1 && px[(k - sw) * 4] >= 160) { lab[k - sw] = id; stack[top++] = k - sw; }
+        if (y < sh - 1 && lab[k + sw] === -1 && px[(k + sw) * 4] >= 160) { lab[k + sw] = id; stack[top++] = k + sw; }
       }
-      sizes.push(count);
+      size.push(cnt); cx.push(sx / cnt * 2); cy.push(sy / cnt * 2);
     }
-    // crack pixels inherit a neighbouring shard
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 3; pass++) {           // crack pixels join a neighbour
       for (let i = 0; i < N; i++) {
         if (lab[i] !== -1) continue;
         const x = i % sw;
@@ -513,208 +357,202 @@ void main() {
         if (nb !== -1) lab[i] = nb;
       }
     }
-    // the biggest region is the glass that did not break: no tilt
-    let biggest = 0;
-    for (let i = 1; i < sizes.length; i++) if (sizes[i] > sizes[biggest]) biggest = i;
-    const tx = new Uint8Array(sizes.length), ty = new Uint8Array(sizes.length);
-    for (let i = 0; i < sizes.length; i++) {
-      const a = Math.random() * Math.PI * 2, m = i === biggest ? 0 : Math.sqrt(Math.random());
-      tx[i] = Math.round(128 + Math.cos(a) * m * 126);
-      ty[i] = Math.round(128 + Math.sin(a) * m * 126);
+    const big = N * 0.2;
+    const tr = new Uint8Array(size.length * 3);
+    for (let i = 0; i < size.length; i++) {
+      let dn = Infinity, rch = 1;
+      impacts.forEach((imp) => { const d = Math.hypot(cx[i] - imp.ox, cy[i] - imp.oy); if (d < dn) { dn = d; rch = imp.reach; } });
+      // laminated shards barely move: ~0.3-2px, the most near the impact
+      let m = rnd.r(0.25, 1) * (0.3 + 1.5 * Math.exp(-dn / (rch * 0.15)));
+      if (size[i] > big) m *= 0.15;                  // the unbroken sheet
+      const a = rnd.r(0, 6.283);
+      tr[i * 3] = Math.round(128 + clamp(Math.cos(a) * m, -3, 3) * 40);
+      tr[i * 3 + 1] = Math.round(128 + clamp(Math.sin(a) * m, -3, 3) * 40);
+      tr[i * 3 + 2] = Math.round(128 + rnd.r(-1, 1) * (size[i] > big ? 10 : 90));
     }
     for (let i = 0; i < N; i++) {
       const id = lab[i];
-      px[i * 4] = id < 0 ? 128 : tx[id];
-      px[i * 4 + 1] = id < 0 ? 128 : ty[id];
-      px[i * 4 + 2] = 0;
+      px[i * 4] = id < 0 ? 128 : tr[id * 3];
+      px[i * 4 + 1] = id < 0 ? 128 : tr[id * 3 + 1];
+      px[i * 4 + 2] = id < 0 ? 128 : tr[id * 3 + 2];
       px[i * 4 + 3] = 255;
     }
     return img;
   }
 
-  function crackGl(stage, css, ctx, G, fx) {
-    const W = fx.W, H = fx.H;
-    const f = ctx.fit(INTRO, OUTRO, 600);
-    const k = f.k;
-    const total = f.intro + f.hold + f.outro;
-    const OUT_AT = f.intro + f.hold;
-    lockScroll();
+  const FRAG = `
+uniform sampler2D uShardA, uShardB;
+uniform vec2 uO1, uO2;
+uniform float uF1, uF2, uRc1, uRc2;
 
-    fx.texture('uCrack', crackTexture(G, W, H, fx.dpr), 1);
-    fx.texture('uShard', shardTexture(G, W, H), 2, { linear: false });
-    fx.set('uO', [G.ox, G.oy]);
-    fx.set('uRc', G.rc);
-    fx.set('uReach', G.reach);
-    fx.set('uInkR', G.blob.rx * 2.1 + 90);      // blob + blur + edge warp
-    fx.set('uMuraC', [G.mura.x + G.mura.w / 2, G.mura.y + G.mura.h / 2]);
-    fx.set('uMuraS', [G.mura.w / 2, G.mura.h / 2]);
+void main() {
+  vec2 p = cssPos();
+  float d1 = length(p - uO1), d2 = length(p - uO2);
+  float r1 = clamp((uF1 - d1) / 24.0, 0.0, 1.0);
+  float r2 = clamp((uF2 - d2) / 24.0, 0.0, 1.0);
+  vec4 s = r2 > 0.5 ? texture2D(uShardB, vUv) : texture2D(uShardA, vUv);
+  float rev = max(r1, r2);
+  vec2 off = (s.rg * 255.0 - 128.0) / 40.0 * rev;
+  float shade = (s.b * 255.0 - 128.0) / 128.0 * rev;
 
-    const lines = new Float32Array(40), cols = new Float32Array(30);
-    G.bands.concat(G.hBands).slice(0, 10).forEach((b, i) => {
-      const hz = b.y !== undefined;
-      lines.set([hz ? Math.round(b.y) : Math.round(b.x), hz ? b.h : b.w, hz ? 1 : 0, b.o], i * 4);
-      cols.set(hexRgb(b.c), i * 3);
-    });
-    fx.set('uLines', lines, '4fv');
-    fx.set('uLineCol', cols, '3fv');
+  // around the impact the glass is fragments a few px across, each one
+  // refracting the page a little differently
+  float c = max((1.0 - smoothstep(uRc1 * 1.1, uRc1 * 4.0, d1)) * r1,
+                (1.0 - smoothstep(uRc2 * 1.1, uRc2 * 4.0, d2)) * r2);
+  if (c > 0.0) {
+    vec4 v = voronoi(p / 2.8);
+    off += (hash22(v.zw) - 0.5) * 2.6 * c;
+    shade += (hash12(v.zw) - 0.5) * 0.5 * c;
+  }
+  vec3 col = pageAt(p + off).rgb;
 
-    // A live damaged panel's driver lines drop out now and then, irregularly.
-    const blinks = [];
-    if (!ctx.reduced) {
-      for (let t = RACE + 600; t < OUT_AT - 400; t += rand(1600, 5200)) blinks.push([t, t + rand(40, 95)]);
+  // the crushed core is powder: it blurs and greys what is under it
+  float k = max((1.0 - smoothstep(uRc1 * 0.4, uRc1 * 1.25, d1)) * r1,
+                (1.0 - smoothstep(uRc2 * 0.4, uRc2 * 1.25, d2)) * r2);
+  if (k > 0.0) {
+    vec3 bl = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.785398 + hash12(p) * 0.8;
+      bl += pageAt(p + vec2(cos(a), sin(a)) * 2.5).rgb;
     }
+    col = mix(col, bl / 8.0 * 0.7 + 0.25, k * 0.75);
+  }
+  col *= 1.0 + shade * 0.02;
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
 
-    impact(stage, css, ctx);
-
-    const baseAng = Math.atan2(-0.8, -0.6) + rand(-0.4, 0.4);   // light from above
-    const race = RACE * k, bleedAt = BLEED_AT * k, bleedMs = BLEED_MS * k;
-    let frame = 0;
-    let fading = false;
-    loop((dt, t) => {
-      if (t >= total) return false;
-      frame++;
-      const inHold = t > f.intro && t < OUT_AT;
-      // during the hold only the slow glint drift moves: 30 Hz is plenty
-      if (inHold && frame % 2) return;
-      if (!fading && t >= total - 200) {
-        fading = true;
-        fx.canvas.style.transition = 'opacity 180ms linear';
-        fx.canvas.style.opacity = '0';
-      }
-      fx.set('uFront', G.reach * 1.2 * easeOut3(t / race));
-      fx.set('uInk', easeOut3((t - bleedAt) / bleedMs));
-      const blink = blinks.some((b) => t >= b[0] && t < b[1]);
-      fx.set('uLinesOn', t > race * 0.5 && !blink ? 1 : 0);
-      fx.set('uMura', 0.9 * easeOut3((t - race * 0.7) / (620 * k)));
-      fx.set('uBloom', easeOut3((t - 90 * k) / (420 * k)));
-      // the phone is never held perfectly still: the light drifts a little
-      const a = baseAng + (ctx.reduced ? 0 : 0.35 * Math.sin(t / 1900) + 0.12 * Math.sin(t / 730));
-      fx.set('uLight', [Math.cos(a), Math.sin(a)]);
-      fx.set('uMix', t < OUT_AT ? 1 : 1 - (1 - Math.pow(1 - clamp((t - OUT_AT) / f.outro, 0, 1), 2)));
-      fx.draw(t / 1000);
-    });
-    return total;
+  /* ---- local page luminance, so each crack is lit for what is under it --- */
+  function lumField(snapshot) {
+    const fallback = pageLuminance();
+    if (!snapshot) return () => fallback;
+    try {
+      const gw = 48, gh = 28;
+      const c = document.createElement('canvas');
+      c.width = gw; c.height = gh;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(snapshot, 0, 0, gw, gh);
+      const d = g.getImageData(0, 0, gw, gh).data;
+      const W = window.innerWidth, H = window.innerHeight;
+      return (x, y) => {
+        const i = (clamp(Math.floor(y / H * gh), 0, gh - 1) * gw + clamp(Math.floor(x / W * gw), 0, gw - 1)) * 4;
+        return (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      };
+    } catch (err) {
+      return () => fallback;
+    }
   }
 
-  /* ======================================================================
-   * Fallback: no snapshot or no WebGL. The same geometry as SVG/CSS over the
-   * live page. Fragments stay put (laminated glass), the panel layer is
-   * opaque ink.
-   * ==================================================================== */
-  function crackSvg(stage, css, ctx, G) {
-    const W = window.innerWidth, H = window.innerHeight;
-    const { ox, oy, rc, reach, parts, blob, bands, hBands } = G;
-    const uid = 'sfx' + ((Math.random() * 1e9) | 0).toString(36);
-    const light = pageLuminance() > 0.5;
-    // On a bright page the crack scatters away more light than the surround
-    // returns, so it reads grey; on a dark page it goes silver.
-    const core = light ? 'rgba(74,80,90,.88)' : 'rgba(236,244,252,.8)';
-    const flank = light ? 'rgba(255,255,255,.85)' : 'rgba(6,9,14,.75)';
+  /* ---- timing ------------------------------------------------------------- */
+  const INTRO = 420, OUTRO = 650;
 
+  function crack(stage, css, ctx) {
+    const W = window.innerWidth, H = window.innerHeight;
+    const rnd = rng((Math.random() * 4294967296) >>> 0);
     const f = ctx.fit(INTRO, OUTRO, 600);
-    const k = f.k;
-    const race = Math.round(210 * k), bleedAt = Math.round(BLEED_AT * k), bleedMs = Math.round(BLEED_MS * k);
     const total = f.intro + f.hold + f.outro;
     const OUT_AT = f.intro + f.hold;
 
-    const layer = (fill) => parts.map((p) => `<path d="${p.d}" fill="${fill}" opacity="${p.op}"/>`).join('');
+    // the room light, from somewhere above
+    const la = rnd.r(-2.6, -0.55);
+    const L = [Math.cos(la), Math.sin(la)];
+    const lumAt = lumField(ctx.snapshot);
+    const grid = makeGrid(W);
 
-    css(`
-${R} .sfx-glass{position:absolute;inset:0;}
-${R} .sfx-flank{transform:translate3d(1.1px,1.1px,0);}
-${R} .sfx-crush{position:absolute;left:${ox.toFixed(1)}px;top:${oy.toFixed(1)}px;
- width:${(rc * 2.6).toFixed(1)}px;height:${(rc * 2.6).toFixed(1)}px;
- margin:${(-rc * 1.3).toFixed(1)}px 0 0 ${(-rc * 1.3).toFixed(1)}px;border-radius:50%;
- background:radial-gradient(circle,${light ? '#D9DEE4' : '#F2F6FA'} 0%,${light ? '#C4CBD4' : '#DCE4EE'} 46%,
-   ${light ? 'rgba(186,194,204,.6)' : 'rgba(198,210,224,.5)'} 74%,transparent 100%);
- transform:scale(.2);animation:sfx-crush 240ms cubic-bezier(.12,.9,.28,1) forwards;}
-${R} .sfx-frost{position:absolute;left:${ox.toFixed(1)}px;top:${oy.toFixed(1)}px;
- width:${(rc * 9).toFixed(1)}px;height:${(rc * 9).toFixed(1)}px;
- margin:${(-rc * 4.5).toFixed(1)}px 0 0 ${(-rc * 4.5).toFixed(1)}px;border-radius:50%;
- background:radial-gradient(circle,transparent 22%,${light ? 'rgba(255,255,255,.5)' : 'rgba(226,238,250,.34)'} 40%,
-   ${light ? 'rgba(240,244,250,.2)' : 'rgba(210,226,244,.12)'} 62%,transparent 84%);
- -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);
- transform:scale(.3);animation:sfx-crush 360ms cubic-bezier(.14,.88,.3,1) 20ms forwards;}
-${R} .sfx-bloom{position:absolute;left:${ox.toFixed(1)}px;top:${oy.toFixed(1)}px;
- width:${(rc * 13).toFixed(1)}px;height:${(rc * 13).toFixed(1)}px;
- margin:${(-rc * 6.5).toFixed(1)}px 0 0 ${(-rc * 6.5).toFixed(1)}px;border-radius:50%;
- background:radial-gradient(circle,rgba(255,246,232,.34) 0%,rgba(255,244,226,.12) 36%,transparent 72%);
- mix-blend-mode:screen;opacity:0;
- animation:sfx-bloom-in 420ms cubic-bezier(.2,.9,.3,1) 90ms forwards;}
-${R} .sfx-panel{position:absolute;inset:0;opacity:0;
- animation:sfx-bleed ${bleedMs}ms cubic-bezier(.16,.72,.3,1) ${bleedAt}ms forwards;}
-${R} .sfx-ink{fill:#05060B;}
-${R} .sfx-ink-v{fill:none;stroke:${light ? '#2E2145' : '#5B3F8C'};stroke-width:14;filter:blur(4px);}
-${R} .sfx-ink-a{fill:none;stroke:${light ? '#3A2A18' : '#8A5C22'};stroke-width:6;filter:blur(2px);}
-${R} .sfx-ink-t{fill:none;stroke:#0F5C50;stroke-width:1.6;opacity:.7;}
-${R} .sfx-ink-h{position:absolute;left:${ox.toFixed(1)}px;top:${oy.toFixed(1)}px;
- width:${(blob.rx * 4).toFixed(0)}px;height:${(blob.rx * 3.2).toFixed(0)}px;
- margin:${(-blob.rx * 1.6).toFixed(0)}px 0 0 ${(-blob.rx * 2).toFixed(0)}px;border-radius:50%;
- background:radial-gradient(circle,rgba(46,20,60,.6) 0%,rgba(30,14,42,.3) 44%,transparent 74%);
- filter:blur(10px);}
-${R} .sfx-vb{position:absolute;top:0;bottom:0;}
-${R} .sfx-hb{position:absolute;left:0;right:0;}
-${R} .sfx-bandw{position:absolute;inset:0;opacity:0;
- animation:sfx-fade-in 90ms steps(1,end) ${(race * 0.5).toFixed(0)}ms forwards;}
-${R} .sfx-mura{position:absolute;border-radius:50%;mix-blend-mode:overlay;
- background:conic-gradient(from 0deg,#FF4D4D,#FFD24D,#4DFF88,#4DD2FF,#8A4DFF,#FF4DC4,#FF4D4D);
- filter:blur(60px);opacity:0;
- animation:sfx-mura-in 620ms cubic-bezier(.2,.9,.3,1) ${(race * 0.7).toFixed(0)}ms forwards;}
-@keyframes sfx-mura-in{to{opacity:.26}}
-@keyframes sfx-bloom-in{to{opacity:.8}}
-@keyframes sfx-crush{from{transform:scale(.2)}to{transform:scale(1)}}
-@keyframes sfx-race{from{r:0}to{r:${(reach * 1.14).toFixed(0)}}}
-@keyframes sfx-bleed{from{opacity:0;transform:scale(.24)}to{opacity:1;transform:scale(1)}}
-`);
-
-    // one wrapper owns the outro opacity (the layers' own animations hold theirs)
-    const wrap = div('sfx-glass');
-    stage.appendChild(wrap);
-    const panel = div('sfx-panel');
-    panel.style.transformOrigin = `${ox.toFixed(1)}px ${oy.toFixed(1)}px`;
-    panel.appendChild(div('sfx-ink-h'));
-    panel.appendChild(svgFrom(`<svg xmlns="http://www.w3.org/2000/svg" class="sfx-glass" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-      <g transform="translate(${ox.toFixed(1)} ${oy.toFixed(1)})">
-        <path class="sfx-ink-v" d="${blob.d}"/>
-        <path class="sfx-ink-a" d="${blob.d}"/>
-        <path class="sfx-ink-t" d="${blob.d}"/>
-        <path class="sfx-ink" d="${blob.d}"/>
-      </g></svg>`));
-    wrap.appendChild(panel);
-
-    const mura = div('sfx-mura',
-      `left:${G.mura.x.toFixed(0)}px;top:${G.mura.y.toFixed(0)}px;` +
-      `width:${G.mura.w.toFixed(0)}px;height:${G.mura.h.toFixed(0)}px;`);
-    wrap.appendChild(mura);
-
-    const bandw = div('sfx-bandw');
-    bands.forEach((b) => bandw.appendChild(div('sfx-vb',
-      `left:${b.x.toFixed(0)}px;width:${b.w}px;background:${b.c};opacity:${b.o.toFixed(2)};`)));
-    hBands.forEach((b) => bandw.appendChild(div('sfx-hb',
-      `top:${b.y.toFixed(0)}px;height:${b.h}px;background:${b.c};opacity:${b.o.toFixed(2)};`)));
-    wrap.appendChild(bandw);
-    wrap.append(div('sfx-bloom'));
-
-    const svg = svgFrom(`<svg xmlns="http://www.w3.org/2000/svg" class="sfx-glass" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-  <defs><clipPath id="${uid}r"><circle class="sfx-race" cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="0"/></clipPath></defs>
-  <g clip-path="url(#${uid}r)">
-    <g class="sfx-flank">${layer(flank)}</g>
-    <g>${layer(core)}</g>
-  </g>
-</svg>`);
-    wrap.appendChild(svg);
-    svg.querySelector('.sfx-race').style.animation = `sfx-race ${race}ms cubic-bezier(.05,.86,.28,1) forwards`;
-    wrap.append(div('sfx-frost'), div('sfx-crush'));
-    impact(stage, css, ctx);
-
-    if (!ctx.reduced) {
-      for (let t = race + 600; t < OUT_AT - 400; t += rand(1600, 5200)) {
-        const at = t;
-        later(() => { bandw.style.opacity = '0'; }, at);
-        later(() => { bandw.style.opacity = '1'; }, at + rand(40, 95));
+    // phones and monitors break near an edge more often than dead centre
+    const pickPoint = (avoid) => {
+      for (let tries = 0; tries < 12; tries++) {
+        let x, y;
+        if (rnd() < 0.4) {
+          x = rnd() < 0.5 ? rnd.r(40, 150) : W - rnd.r(40, 150);
+          y = rnd.r(0.15, 0.85) * H;
+          if (rnd() < 0.5) { const t = x; x = rnd.r(0.15, 0.85) * W; y = t < W / 2 ? rnd.r(40, 150) : H - rnd.r(40, 150); }
+        } else {
+          x = rnd.r(0.2, 0.8) * W; y = rnd.r(0.2, 0.8) * H;
+        }
+        x = clamp(x, 30, W - 30); y = clamp(y, 30, H - 30);
+        if (!avoid || Math.hypot(x - avoid.ox, y - avoid.oy) > Math.min(W, H) * 0.35) return [x, y];
       }
+      return [W * 0.5, H * 0.5];
+    };
+
+    const p1 = pickPoint(null);
+    const imp1 = growImpact(rnd, grid, W, H, p1[0], p1[1], 1, 0);
+    imp1.ops = buildOps(rnd, imp1, L, lumAt);
+    imp1.at = 0;
+
+    // a second, smaller hit on the long settings; its cracks stop on the first
+    let imp2 = null;
+    const t2 = Math.round(f.intro + f.hold * rnd.r(0.3, 0.5));
+    if (ctx.duration >= 10000 && rnd() < 0.85 && t2 + 900 < OUT_AT) {
+      const p2 = pickPoint(imp1);
+      imp2 = growImpact(rnd, grid, W, H, p2[0], p2[1], rnd.r(0.45, 0.7), 100000);
+      imp2.ops = buildOps(rnd, imp2, L, lumAt);
+      imp2.at = t2;
     }
-    // The shake owns stage.transform, so fade the wrapper rather than the stage.
+    const impacts = imp2 ? [imp1, imp2] : [imp1];
+    impacts.forEach((imp) => {
+      imp.T = ctx.reduced ? 1 : clamp(140 + imp.smax * 0.065, 150, 300) * Math.min(1, f.k + 0.2);
+      imp.idx = 0;
+    });
+
+    const wrap = div('sfx-crk');
+    css(`${R} .sfx-crk{position:absolute;inset:0;}
+@keyframes sfx-crk-j1{0%{transform:translate3d(0,0,0)}12%{transform:translate3d(-3px,2px,0)}30%{transform:translate3d(2.2px,-1.6px,0)}52%{transform:translate3d(-1.2px,.8px,0)}76%{transform:translate3d(.5px,-.3px,0)}100%{transform:translate3d(0,0,0)}}
+@keyframes sfx-crk-j2{0%{transform:translate3d(0,0,0)}14%{transform:translate3d(2px,-1.4px,0)}36%{transform:translate3d(-1.3px,1px,0)}64%{transform:translate3d(.5px,-.3px,0)}100%{transform:translate3d(0,0,0)}}`);
+    stage.appendChild(wrap);
+
+    // page layer (WebGL refraction) when we have the real pixels
+    let fx = null;
+    if (ctx.snapshot) {
+      try { fx = gl(wrap, FRAG, { snapshot: ctx.snapshot }); } catch (err) { fx = null; }
+      if (!fx) wrap.textContent = '';
+    }
+    if (fx) {
+      lockScroll();
+      const A = shardMap(rnd, [imp1], W, H);
+      fx.texture('uShardA', A, 1);
+      fx.texture('uShardB', imp2 ? shardMap(rnd, impacts, W, H) : A, 2);
+      fx.set('uO1', [imp1.ox, imp1.oy]); fx.set('uRc1', imp1.rc);
+      fx.set('uO2', imp2 ? [imp2.ox, imp2.oy] : [-9999, -9999]); fx.set('uRc2', imp2 ? imp2.rc : 1);
+      fx.set('uF1', 0); fx.set('uF2', 0);
+      fx.draw(0);
+    }
+
+    // the glass: hairlines at device resolution
+    const layer = canvasLayer(wrap, 'sfx-crk-glass');
+    const g = layer.g;
+    g.lineCap = 'butt';
+
+    const jolt = (name, ms) => {
+      if (ctx.reduced) return;
+      stage.style.animation = `${name} ${ms}ms cubic-bezier(.2,.7,.3,1) both`;
+    };
+    jolt('sfx-crk-j1', 280);
+    if (imp2) later(() => jolt('sfx-crk-j2', 220), imp2.at);
+
+    const ease = (u) => 1 - (1 - clamp(u, 0, 1)) * (1 - clamp(u, 0, 1));
+    let done = false;
+    loop((dt, t) => {
+      if (t >= total || done) return false;
+      let busy = false, moved = false;
+      impacts.forEach((imp, n) => {
+        const u = (t - imp.at) / imp.T;
+        if (u < 0) { busy = true; return; }               // waiting for the second hit
+        if (imp.settled) return;
+        const D = imp.smax * ease(u);
+        const ops = imp.ops;
+        while (imp.idx < ops.length && ops[imp.idx].s <= D) drawOp(g, ops[imp.idx++]);
+        if (fx) fx.set(n ? 'uF2' : 'uF1', u >= 1 ? 1e6 : D * 0.85);
+        moved = true;
+        if (u >= 1 && imp.idx >= ops.length) imp.settled = true;
+        else busy = true;
+      });
+      if (fx && moved) fx.draw(t / 1000);
+      // after the last front settles nothing moves: stop drawing entirely
+      if (!busy) done = true;
+    });
+
     later(() => {
       wrap.style.transition = `opacity ${f.outro}ms cubic-bezier(0.22,1,0.36,1)`;
       wrap.style.opacity = '0';
