@@ -1,0 +1,59 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="size" content="1280x800"><meta name="out" content="screenshot-5-schedules.png">
+<link rel="stylesheet" href="base.css">
+<style>
+  body { background-color: #FF9CCB; --grid: rgb(255 255 255 / 0.22); }
+  .h em { background: #fff; }
+  .sub { color: #4A1F33; }
+  .blob { left: 560px; top: 120px; width: 640px; height: 600px; background: #FFC2DF; }
+
+  /* "next prank" card — mirrors the settings page composer */
+  .next { position: absolute; left: 548px; top: 92px; width: 540px; padding: 26px 30px 28px;
+    border-radius: 34px; background: #fff; rotate: -3deg; z-index: 2;
+    box-shadow: 0 30px 50px -26px rgb(80 20 50 / 0.55); }
+  .next small { font-size: 16px; font-weight: 700; color: #8A7F86; letter-spacing: -0.01em; }
+  .next b { display: block; margin-top: 6px; font-size: 58px; font-weight: 800; letter-spacing: -0.05em; line-height: 1; }
+  .days { display: flex; gap: 8px; margin-top: 20px; }
+  .days span { width: 54px; height: 40px; border-radius: 14px; display: grid; place-items: center;
+    background: #F2EEEA; font-size: 15px; font-weight: 700; color: #6F6A66; }
+  .days span.on { background: var(--ink); color: #fff; }
+
+  /* booked schedules — the settings list, scaled up */
+  .row { position: absolute; left: 524px; width: 668px; height: 108px; padding: 0 28px 0 18px;
+    display: flex; align-items: center; gap: 18px; border-radius: 32px; background: var(--tint);
+    box-shadow: 0 22px 40px -24px rgb(80 20 50 / 0.5); z-index: 1; }
+  .row img { width: 84px; height: 84px; filter: drop-shadow(0 8px 8px rgb(30 20 10 / 0.22)); }
+  .row .time { font-size: 40px; font-weight: 800; letter-spacing: -0.045em; width: 190px; }
+  .row .what { flex: 1; }
+  .row .what b { display: block; font-size: 21px; font-weight: 750; letter-spacing: -0.02em; }
+  .row .what span { display: block; margin-top: 3px; font-size: 15px; font-weight: 500; color: rgb(20 20 22 / 0.6); }
+  .switch { width: 62px; height: 36px; border-radius: 999px; background: rgb(255 255 255 / 0.85); position: relative; }
+  .switch::after { content: ""; position: absolute; right: 4px; top: 4px; width: 28px; height: 28px; border-radius: 50%; background: var(--knob); }
+</style></head>
+<body>
+  <div class="col">
+    <span class="eyebrow"><img src="../../../icons/fx/schedule.png" alt="">Schedules</span>
+    <h1 class="h">Book one<br>for <em>Friday</em><br>at 4.</h1>
+    <p class="sub">Pick a prank, a time and the days. It plays on whatever tab is open, even when you’re not clicking.</p>
+  </div>
+
+  <div class="blob"></div>
+  <div class="next">
+    <small>Next prank</small>
+    <b>Fri · 4:00 PM</b>
+    <div class="days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span class="on">Fri</span><span>Sat</span><span>Sun</span></div>
+  </div>
+  <img class="peek" src="../../../icons/fx/schedule.png" style="left:1062px;top:28px;width:170px;rotate:14deg">
+  <span class="pop" style="left:470px;top:344px;rotate:-9deg;background:var(--sun)">ring ring!</span>
+
+  <div class="row" style="top:378px;rotate:2deg;--tint:#FFD3B0;--knob:#FF8A3D">
+    <img src="../../../icons/fx/random.png" alt=""><span class="time">4:00 PM</span>
+    <span class="what"><b>Surprise me</b><span>Every Friday</span></span><span class="switch"></span></div>
+  <div class="row" style="top:498px;rotate:-1.5deg;--tint:#C3EBAE;--knob:#3FA34D">
+    <img src="../../../icons/fx/confetti.png" alt=""><span class="time">9:30 AM</span>
+    <span class="what"><b>Confetti</b><span>Weekdays</span></span><span class="switch"></span></div>
+  <div class="row" style="top:618px;rotate:1.5deg;--tint:#D8D2EC;--knob:#7B6BD6">
+    <img src="../../../icons/fx/thunderstorm.png" alt=""><span class="time">3:00 PM</span>
+    <span class="what"><b>Thunderstorm</b><span>Wednesdays</span></span><span class="switch"></span></div>
+</body></html>

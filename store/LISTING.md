@@ -10,8 +10,8 @@ Images for every slot are in this folder (see "Graphic assets" at the bottom).
 | Field | Value | Limit |
 |---|---|---|
 | Name | `Screenick` | — |
-| Summary (manifest `description`) | `Click when bored. Twelve full-screen visual pranks for whatever tab you are on, on demand or on a timer.` | 132 chars (this is 106) |
-| Version | `2.0.1` | must go up on every upload |
+| Summary (manifest `description`) | `Click when bored. Thirteen full-screen visual pranks for whatever tab you are on, on demand or on a timer.` | 132 chars (this is 108) |
+| Version | `2.0.2` | must go up on every upload |
 
 ---
 
@@ -30,7 +30,9 @@ Images for every slot are in this folder (see "Graphic assets" at the bottom).
 ```
 Screenick turns whatever tab you're on into a two-second prank. Click the toolbar icon, pick an effect, and a full-screen animation plays over the real page, then cleans itself up. Nothing on the page is changed.
 
-TWELVE EFFECTS
+THIRTEEN EFFECTS
+• Black hole: bends the page around it, then swallows it whole.
+• Snap: one snap, and the page crumbles to dust and blows away.
 • Prison bars: rusted steel bars slam down and cast shadows on the page.
 • Screen crack: the glass shatters and bends the page through every crack.
 • Glitch: the page corrupts like a failing video signal.
@@ -42,7 +44,6 @@ TWELVE EFFECTS
 • Underwater: water rises and the page wobbles under caustics and fish.
 • Deep freeze: frost grows over the glass and blurs the page behind it.
 • Thunderstorm: rain runs down the glass and lightning lights the page.
-• Black hole: bends the page around it, then swallows it whole.
 
 Or hit Surprise me for a random one.
 
@@ -53,7 +54,7 @@ BOOK ONE FOR LATER
 Schedules play an effect at a time and on the days you pick, on whichever tab you're looking at. Friday at 4 PM, every weekday at 9:30, whatever helps.
 
 KEYBOARD FRIENDLY
-Number keys 1 to = play effects straight from the popup, R plays a random one, and you can assign a Chrome shortcut that plays Surprise me without opening the popup.
+Number keys 1 to = play the first twelve effects straight from the popup, R plays a random one, and you can assign a Chrome shortcut that plays Surprise me without opening the popup.
 
 PRIVATE BY DESIGN
 • No accounts, no analytics, no network requests. Screenick never sends anything anywhere.
@@ -74,9 +75,9 @@ Screenick can't run on Chrome's own pages (chrome://, the Chrome Web Store, othe
 |---|---|
 | Store icon (128×128) | `store-icon-128.png` |
 | Screenshot 1 | `screenshot-1-hero.png` |
-| Screenshot 2 | `screenshot-2-underwater.png` |
-| Screenshot 3 | `screenshot-3-crack.png` |
-| Screenshot 4 | `screenshot-4-effects.png` |
+| Screenshot 2 | `screenshot-2-flood-freeze-crack.png` |
+| Screenshot 3 | `screenshot-3-snap-bars-bugs.png` |
+| Screenshot 4 | `screenshot-4-lineup.png` |
 | Screenshot 5 | `screenshot-5-schedules.png` |
 | Small promo tile (440×280) | `promo-small-440x280.png` |
 | Marquee promo tile (1400×560) | `promo-marquee-1400x560.png` |
@@ -171,7 +172,8 @@ No account or login is needed.
 
 ## Before you hit submit
 
-- [x] Upload package built: `screenick-2.0.1.zip` (40 runtime files, `manifest.json` at the root, forward-slash paths). Upload this one, not the old `screenick-v2.0.0.zip` in the project root.
+- [x] Upload package built: `screenick-2.0.2.zip` (49 runtime files, `manifest.json` at the root, forward-slash paths). Rebuild with `npm run pack`; it reads the version from `manifest.json`.
+- [x] Store images regenerated for 2.0.2 (new playful style, 13 effects, current popup). Effect frames are real captures of each effect on a demo page (`npm run store:capture`); then `npm run store` composes the images from `tools/store/templates`. ChatGPT-made promo art is in `tools/store/art`.
 - [ ] Unzip it, load the folder unpacked at `chrome://extensions` once, and play a couple of effects.
 - [x] **Web slinger** redesigned as an original masked hero (graphite suit, teal visor, orange gloves and boots, chevron chest mark; no spider motif) with a new icon. The same hero appears in Web shooter. Re-check the store images before submitting.
 - [ ] One-time developer registration fee paid, publisher name and contact email verified.

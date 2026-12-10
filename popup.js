@@ -66,13 +66,6 @@ rest.forEach((fx, n) => {
     badge.setAttribute('aria-hidden', 'true');
     tile.appendChild(badge);
   }
-  if (key) {
-    const k = document.createElement('kbd');
-    k.className = 'key';
-    k.setAttribute('aria-hidden', 'true');
-    k.textContent = key;
-    tile.appendChild(k);
-  }
   list.appendChild(tile);
 });
 

@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="size" content="1280x800"><meta name="out" content="screenshot-4-lineup.png">
+<link rel="stylesheet" href="base.css">
+<style>
+  body { background-color: var(--ink); --grid: rgb(255 255 255 / 0.05); color: #fff; }
+  .h em { background: var(--sun); color: var(--ink); }
+  .sub { color: rgb(255 255 255 / 0.72); }
+  .sub kbd { font: inherit; font-weight: 800; color: #fff; }
+  /* 4 x 4 cells, black hole spans 2 x 2: 704 x 656 inside the margins */
+  .grid { position: absolute; left: 504px; top: 72px; width: 704px; height: 656px;
+    display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: 16px; }
+  .t { position: relative; border-radius: 26px; background: var(--tint); color: var(--ink);
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding-bottom: 14px; font-size: 16px; font-weight: 750; letter-spacing: -0.02em; }
+  .t img { position: absolute; top: 12px; left: 50%; translate: -50% 0; width: 92px; height: 92px; filter: drop-shadow(0 10px 10px rgb(20 20 22 / 0.22)); }
+  .t.big { grid-column: span 2; grid-row: span 2; align-items: flex-start; justify-content: flex-start; padding: 26px; }
+  .t.big b { font-size: 44px; font-weight: 800; letter-spacing: -0.045em; line-height: 1; }
+  .t.big p { margin-top: 10px; width: 220px; font-size: 16px; font-weight: 500; line-height: 1.4; opacity: 0.8; }
+  .t.big img { top: auto; left: auto; translate: none; right: 4px; bottom: 4px; width: 210px; height: 210px; }
+  .new { position: absolute; top: -8px; right: -6px; padding: 4px 10px; border-radius: 999px; background: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 0 0 3px var(--ink); }
+</style></head>
+<body>
+  <div class="col">
+    <span class="eyebrow light"><img src="../../../icons/fx/random.png" alt="">The lineup</span>
+    <h1 class="h">13 pranks.<br><em>Zero</em><br>damage.</h1>
+    <p class="sub">Press <kbd>1</kbd> to <kbd>=</kbd> in the popup to fire one, or <kbd>R</kbd> for a surprise. Each lasts 3 to 30 seconds.</p>
+  </div>
+  <div class="grid" id="grid"></div>
+  <span class="pop" style="left:606px;top:384px;rotate:-10deg;background:var(--tomato);color:#fff">boom!</span>
+  <span class="pop" style="left:1120px;top:560px;rotate:9deg;background:var(--sun)">zap</span>
+  <script src="../../../effects.js"></script>
+  <script>
+    const g = document.getElementById('grid');
+    SFX_EFFECTS.forEach((fx, i) => {
+      const t = document.createElement('div');
+      t.className = 't' + (i === 0 ? ' big' : '');
+      t.style.setProperty('--tint', fx.tint);
+      t.innerHTML = i === 0
+        ? `<b>${fx.label}</b><p>${fx.blurb}</p><img src="../../../${sfxIcon(fx.id)}">`
+        : `<img src="../../../${sfxIcon(fx.id)}">${fx.label}${fx.isNew ? '<span class="new">New</span>' : ''}`;
+      g.appendChild(t);
+    });
+  </script>
+</body></html>

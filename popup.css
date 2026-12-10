@@ -139,19 +139,6 @@ body {
   text-overflow: ellipsis;
 }
 
-.tile .key {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: 6px;
-  font-size: 9.5px;
-  opacity: 0;
-  transition: opacity var(--t-tint) var(--ease-out);
-}
-
 .badge {
   position: absolute;
   top: -6px;
@@ -167,9 +154,7 @@ body {
 
 @media (hover: hover) and (pointer: fine) {
   .tile:hover .tile-art { animation: wiggle var(--spring-bounce-ms) var(--spring) both; }
-  .tile:hover .key { opacity: 1; }
 }
-.tile:focus-visible .key { opacity: 1; }
 .tile:active, .tile.is-playing { transform: scale(0.95); }
 
 /* ---------- duration ------------------------------------------------------ */
