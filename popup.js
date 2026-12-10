@@ -195,9 +195,13 @@ async function showNextRun() {
 
 /* ---------- play ---------------------------------------------------------- */
 
-function fail(text) {
-  hint.textContent = text;
-  live.textContent = text;
+function fail(title, sub) {
+  document.getElementById('hintTitle').textContent = title;
+  document.getElementById('hintSub').textContent = sub;
+  live.textContent = `${title}. ${sub}`;
+  hint.hidden = false;
+  // The notice sits at the top; a click from further down must still see it.
+  window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   tiles.forEach((t) => t.classList.remove('is-playing'));
   busy = false;
 }
@@ -209,7 +213,7 @@ async function play(id) {
   if (tile) tile.classList.add('is-playing');
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || !tab.id) return fail('No active tab to play on.');
+    if (!tab || !tab.id) return fail('No tab to play on', 'Open a website, then try again.');
 
     // activeTab covers this: the grant was made when the toolbar icon was
     // clicked to open this popup, and it covers exactly this tab.
@@ -218,7 +222,7 @@ async function play(id) {
     // that build has never heard of, and the popup closes as if it worked.
     const ok = await sfxPlayInTab(tab, id, duration, pool);
     if (!ok) {
-      fail('That effect didn’t start. Reload the page and try again.');
+      fail('That effect didn’t start', 'Reload the page and try again.');
       return;
     }
 
@@ -227,7 +231,26 @@ async function play(id) {
     setTimeout(() => window.close(), 120);
   } catch (err) {
     console.warn('[Screenick]', err);
-    fail('Screenick can’t run on this page. Open a website and try again.');
+    blocked();
+  }
+}
+
+function blocked() {
+  fail('Can’t play on this page', 'Browser pages and the Web Store are off-limits. Open any website to play.');
+  // Step the effects back and take them out of the tab order: none can work here.
+  document.body.classList.add('is-blocked');
+  for (const el of [grid, seg.closest('.dur'), document.getElementById('surprise')]) el.inert = true;
+}
+
+/** Say so up front when the active tab can't be scripted (chrome:// pages, the
+ *  Web Store, the new tab page...), instead of waiting for a click to fail. */
+async function checkTab() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !tab.id) return;
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => true });
+  } catch {
+    if (!busy) blocked();
   }
 }
 
@@ -295,6 +318,7 @@ document.addEventListener('keydown', (e) => {
 updateSub();
 restore();
 showNextRun();
+checkTab();
 // Two frames: one for layout, one for font metrics to settle, so the thumb
 // measures its option at its final width.
 requestAnimationFrame(() => requestAnimationFrame(() => moveThumb(false)));

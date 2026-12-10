@@ -244,17 +244,56 @@ body {
 
 /* ---------- errors -------------------------------------------------------- */
 
-.hint:empty { display: none; }
+/* Sits right under the header, above the hero, so it is the first thing read.
+ * A coral card in the same family as the effect tiles (the Fireworks pastel,
+ * pushed warmer), ink text, and an ink chip for the icon: it reads as loudly as
+ * the hero, in both themes. */
 .hint {
-  margin: 12px 0 0;
-  padding: 10px 14px;
-  border-radius: var(--r-control);
-  background: var(--danger-wash);
-  color: var(--danger);
-  font-size: 12px;
-  font-weight: 600;
-  text-align: center;
-  text-wrap: pretty;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 12px 16px 12px 12px;
+  border-radius: var(--r-tile);
+  background: #FF9F97;
+  color: #141416;
+  box-shadow: 0 0 0 3px rgb(255 159 151 / 0.28);
+  animation: rise 420ms var(--spring) both, nudge 520ms var(--spring) 380ms both;
+}
+
+.hint-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #141416;
+  color: #FF9F97;
+  animation: wiggle var(--spring-bounce-ms) var(--spring) 420ms both;
+}
+.hint-icon svg { width: 22px; height: 22px; }
+
+.hint-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
+.hint-title { font-size: 15px; font-weight: 800; letter-spacing: -0.03em; }
+.hint-sub { font-size: 12px; font-weight: 550; color: rgb(20 20 22 / 0.74); text-wrap: pretty; }
+
+/* A short sideways shake once it has landed, so the eye goes to it. */
+@keyframes nudge {
+  0%, 100% { translate: 0 0; }
+  20% { translate: -5px 0; }
+  45% { translate: 4px 0; }
+  70% { translate: -2px 0; }
+}
+
+/* On a page Screenick can't touch, the effects step back so the notice leads. */
+body.is-blocked #grid,
+body.is-blocked .dur,
+body.is-blocked .dock-main {
+  opacity: 0.4;
+  filter: saturate(0.6);
+  pointer-events: none;
+  transition: opacity var(--t-fade) var(--ease-out);
 }
 
 /* ---------- entrance: the hero icon drops in, the tiles follow ------------ */
@@ -271,7 +310,7 @@ body {
 .tile { animation: rise 420ms var(--spring) both; animation-delay: calc(60ms + var(--i, 0) * 16ms); }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-art, .tile { animation: none; }
+  .hero-art, .tile, .hint, .hint-icon { animation: none; }
   .tile:hover .tile-art { animation: none; }
   .hero:hover .hero-art, .dock-main:hover img { rotate: -10deg; scale: none; }
   .dock-main:hover img { rotate: none; }
