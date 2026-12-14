@@ -1,0 +1,61 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="size" content="440x280"><meta name="out" content="xmas/promo-small-440x280.png">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="xmas.css">
+<style>
+  /* Emerald studio backdrop, a snow-crusted candy cane, the logo hanging from it on black satin. */
+  body { background:
+    radial-gradient(70% 90% at 62% 38%, #13734C 0%, #0C5638 40%, #073A26 75%, #042417 100%); }
+  .cane { z-index: 5; }
+  .ribbon { z-index: 7; }
+  .logo-hang { position: absolute; left: 276px; top: 120px; width: 118px; height: 118px; z-index: 8;
+    rotate: -4deg; transform-origin: 50% 0;
+    filter: drop-shadow(0 14px 12px rgb(0 20 10 / 0.5)) drop-shadow(0 3px 3px rgb(0 20 10 / 0.35)); }
+  .snowfall { z-index: 9; }
+  .copy { position: absolute; left: 24px; top: 112px; width: 250px; z-index: 20; }
+  .copy h1 { font-size: 46px; font-weight: 800; letter-spacing: -0.05em; line-height: 1; color: #fff;
+    text-shadow: 0 4px 18px rgb(0 20 10 / 0.45); }
+  .copy .script { margin-top: 2px; font-size: 34px; color: #F7DE9A; text-shadow: 0 2px 10px rgb(0 20 10 / 0.5); }
+  .copy p { margin-top: 18px; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: rgb(236 250 242 / 0.9); }
+  .copy p b { color: #fff; }
+</style></head>
+<body>
+  <svg class="layer" id="bokeh"></svg>
+  <svg class="layer cane" id="cane"></svg>
+  <svg class="layer ribbon" viewBox="0 0 440 280"><g transform="translate(-13 14)">
+    <defs>
+      <linearGradient id="sat" x1="0" x2="1"><stop offset="0" stop-color="#050505"/><stop offset="0.45" stop-color="#3A3A3A"/><stop offset="0.6" stop-color="#111"/><stop offset="1" stop-color="#000"/></linearGradient>
+      <linearGradient id="satv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A2A2A"/><stop offset="0.5" stop-color="#0A0A0A"/><stop offset="1" stop-color="#1C1C1C"/></linearGradient>
+    </defs>
+    <!-- strands from the knot down to the logo -->
+    <path d="M345 34 C343 70 341 96 343 116" stroke="url(#sat)" stroke-width="6" fill="none"/>
+    <path d="M349 34 C352 70 355 98 351 116" stroke="#151515" stroke-width="4" fill="none"/>
+    <!-- band around the cane -->
+    <path d="M338 14 C344 18 350 18 356 14 L358 44 C351 48 343 48 336 44 Z" fill="url(#sat)"/>
+    <!-- bow loops and tails -->
+    <path d="M347 18 C330 -2 304 2 306 14 C308 26 334 24 347 18Z" fill="url(#satv)" stroke="#4A4A4A" stroke-width="0.8"/>
+    <path d="M347 18 C366 -4 392 0 390 13 C388 27 360 25 347 18Z" fill="url(#satv)" stroke="#4A4A4A" stroke-width="0.8"/>
+    <path d="M318 9 C326 7 336 10 343 15" stroke="#6A6A6A" stroke-width="1.4" fill="none" opacity="0.8"/>
+    <path d="M376 8 C368 6 358 10 351 15" stroke="#6A6A6A" stroke-width="1.4" fill="none" opacity="0.8"/>
+    <path d="M345 20 C336 32 326 44 318 52 L324 54 L321 60 C332 48 342 34 348 22Z" fill="#0B0B0B"/>
+    <path d="M349 20 C360 30 372 40 380 46 L374 49 L379 55 C366 46 356 34 347 22Z" fill="#141414"/>
+    <ellipse cx="347" cy="18" rx="6.5" ry="7" fill="#1C1C1C" stroke="#555" stroke-width="0.8"/>
+  </g></svg>
+  <img class="logo-hang" src="../../../icons/holiday/logo-512.png" onerror="this.onerror=null;this.src='../../../icons/holiday/icon128.png'" alt="">
+  <svg class="layer snowfall" data-snow='{"seed":7,"n":70,"scale":0.6,"max":2.8}'></svg>
+
+  <div class="copy">
+    <h1>Screenick</h1>
+    <div class="script">Merry Christmas</div>
+    <p><b>15 pranks</b> for any tab.</p>
+  </div>
+  <script src="xmas.js"></script>
+  <script src="xmas-scene.js"></script>
+  <script>
+    Scene.bokeh(document.getElementById('bokeh'), { seed: 3, n: 26, min: 4, max: 18, blur: 3, colors: ['#FFFFFF', '#D8F3E2'], alpha: 0.1 });
+    Scene.cane(document.getElementById('cane'), { seed: 4, w: 34,
+      pts: [[424, 340], [423, 230], [418, 140], [404, 90], [376, 56], [334, 42], [292, 54], [264, 86], [252, 126], [254, 150]],
+      snowFrom: 0.42, snowTo: 0.86 });
+  </script>
+</body></html>

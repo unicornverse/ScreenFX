@@ -28,7 +28,7 @@ const SHOTS = {
   blackhole:    { at: 5200 },
   snap:         { at: 4200 },
   prisonBars:   { at: 2200 },
-  crack:        { at: 3000 },
+  crack:        { at: 3000, seed: 8 },
   glitch:       { at: 700 },
   confetti:     { at: 9000 },
   fireworks:    { at: 5000 },
@@ -37,7 +37,11 @@ const SHOTS = {
   webShooter:   { at: 3200, clicks: [[330, 240], [900, 200], [1000, 520], [560, 560]] },
   underwater:   { at: 4200 },
   snowstorm:    { at: 5200 },
-  thunderstorm: { at: 3000 }
+  thunderstorm: { at: 3000 },
+  christmas:    { at: 5000, seed: 7 },
+  // same pass later on: presents piled in the corners, two of them popped open
+  christmasPop: { fx: 'christmas', at: 9600, seed: 7, clickAt: 7900, clicks: [[45, 738], [1170, 738], [237, 748]] },
+  hair:         { at: 3000, dpr: 2, seed: 3 } // 2560x1600, so a close-up of the hair stays sharp
 };
 // "id" or "id@ms" (override the grab time; saves as id@ms.png for comparing)
 const want = process.argv.slice(2);
@@ -48,7 +52,7 @@ const jobs = (want.length ? want : Object.keys(SHOTS)).map((arg) => {
 
 const FILES = ['content.js', 'fx/blackhole.js', 'fx/snap.js', 'fx/prisonBars.js', 'fx/crack.js',
   'fx/glitch.js', 'fx/confetti.js', 'fx/fireworks.js', 'fx/bugs.js', 'fx/webs.js',
-  'fx/underwater.js', 'fx/snowstorm.js', 'fx/thunderstorm.js'];
+  'fx/underwater.js', 'fx/snowstorm.js', 'fx/thunderstorm.js', 'fx/christmas.js', 'fx/hair.js'];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PORT = 9337;
@@ -107,25 +111,33 @@ const base = pathToFileURL(root).href + '/';
 for (const { id, at, name } of jobs) {
   const spec = SHOTS[id] && { ...SHOTS[id], ...(at ? { at } : {}) };
   if (!spec) { console.warn(`unknown effect ${id}`); continue; }
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: spec.dpr || 1, mobile: false });
   await send('Page.navigate', { url: demo });
   await sleep(900);
   await evaluate('document.fonts.ready.then(() => true)');
   const snapshot = 'data:image/jpeg;base64,' + await shot('jpeg');
 
   // fake chrome.runtime.getURL for snap.js; hide the dismiss button for a clean frame
+  // optional fixed seed so effects with random choices (Santa's direction) repeat
+  if (spec.seed != null) {
+    await evaluate(`(() => { let a = ${spec.seed} >>> 0; Math.random = () => { a = (a + 0x6D2B79F5) >>> 0;
+      let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; return true; })()`);
+  }
   await evaluate(`window.chrome = { runtime: { getURL: (p) => ${JSON.stringify(base)} + p } }; true`);
   for (const f of FILES) {
     await evaluate(`new Promise((ok, no) => { const s = document.createElement('script');
       s.src = ${JSON.stringify(base + f)}; s.onload = ok; s.onerror = () => no(new Error('load ${f}'));
       document.head.appendChild(s); }).then(() => true)`);
   }
-  const started = await evaluate(`window.__screenick.play(${JSON.stringify(id)}, { duration: 30000, snapshot: ${JSON.stringify(snapshot)} })`);
+  const started = await evaluate(`window.__screenick.play(${JSON.stringify(spec.fx || id)}, { duration: 30000, snapshot: ${JSON.stringify(snapshot)} })`);
   if (!started) { console.warn(`${id}: did not start`); continue; }
   await evaluate(`(() => { const s = document.createElement('style');
     s.textContent = '#__screenick_root button { display: none !important; }';
     document.head.appendChild(s); return true; })()`);
 
   let waited = 0;
+  if (spec.clickAt) { await sleep(spec.clickAt); waited += spec.clickAt; }
   for (const [x, y] of spec.clicks || []) {
     await sleep(500); waited += 500;
     for (const type of ['mousePressed', 'mouseReleased']) {

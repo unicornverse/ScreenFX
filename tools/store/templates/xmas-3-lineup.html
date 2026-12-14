@@ -1,0 +1,93 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="size" content="1280x800"><meta name="out" content="xmas/screenshot-3-lineup.png">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="xmas.css">
+<style>
+  /* A red Christmas jumper, edge to edge: Fair Isle bands top and bottom, and
+     all fifteen effects as knitted patches sewn on. */
+  body { background: #6E0710; }
+  .knit { z-index: 0; }
+  .light { position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: radial-gradient(60% 70% at 64% 48%, rgb(255 180 160 / 0.16), transparent 70%),
+      radial-gradient(130% 110% at 50% 50%, transparent 50%, rgb(30 0 4 / 0.55) 100%); }
+  .patches { z-index: 5; filter: drop-shadow(0 10px 10px rgb(30 0 4 / 0.55)) drop-shadow(0 2px 2px rgb(30 0 4 / 0.4)); }
+  .stitch { z-index: 6; }
+  .fx { position: absolute; z-index: 8; width: 140px; text-align: center; }
+  .fx img { display: block; width: 78px; height: 78px; margin: 0 auto; filter: drop-shadow(0 5px 5px rgb(60 20 10 / 0.3)); }
+  .fx b { display: block; margin-top: 22px; font-size: 15px; font-weight: 800; letter-spacing: -0.01em; color: #fff;
+    text-shadow: 0 2px 6px rgb(30 0 4 / 0.7); white-space: nowrap; }
+  .fx .new { position: absolute; right: 8px; top: -8px; padding: 3px 8px 4px; border-radius: 999px; background: #F2D27E; color: #5A0A12;
+    font-size: 11px; font-weight: 800; box-shadow: 0 4px 8px rgb(30 0 4 / 0.4); }
+
+  .col { position: absolute; left: 70px; top: 162px; width: 470px; z-index: 30; }
+  .panel { position: absolute; left: 0; top: 130px; width: 640px; height: 540px; z-index: 3; pointer-events: none;
+    background: radial-gradient(70% 60% at 38% 50%, rgb(60 0 8 / 0.6), rgb(60 0 8 / 0) 100%); }
+  .lockup { font-size: 24px; }
+  .lockup img { width: 48px; height: 48px; }
+  .kicker { margin-top: 40px; font-size: 54px; color: #F7DE9A; text-shadow: 0 2px 10px rgb(30 0 4 / 0.6); }
+  .xh { margin-top: 10px; font-size: 84px; color: #fff; text-shadow: 0 6px 24px rgb(30 0 4 / 0.55); }
+  .xsub { margin-top: 24px; font-size: 19px; width: 380px; color: rgb(255 236 232 / 0.9); text-shadow: 0 2px 8px rgb(30 0 4 / 0.6); }
+  .xsub b { color: #fff; font-weight: 800; }
+  .snowfall { z-index: 20; }
+</style></head>
+<body>
+  <svg class="layer knit" id="knit"></svg>
+  <div class="light"></div>
+  <div class="panel"></div>
+  <svg class="layer patches" id="patches"></svg>
+  <svg class="layer stitch" id="stitch"></svg>
+  <div id="tags"></div>
+  <svg class="layer snowfall" data-snow='{"seed":45,"n":110,"max":2.6}'></svg>
+
+  <div class="col">
+    <div class="lockup dark"><img src="../../../icons/holiday/logo-512.png" onerror="this.onerror=null;this.src='../../../icons/holiday/icon128.png'" alt="">Screenick</div>
+    <div class="script kicker">All wrapped up</div>
+    <h1 class="xh">15 pranks.<br>Zero damage.</h1>
+    <p class="xsub">Each one plays over the page for <b>3 to 30 seconds</b>, then cleans up. Nothing on the page is touched.</p>
+  </div>
+
+  <script src="../../../effects.js"></script>
+  <script src="xmas.js"></script>
+  <script src="xmas-scene.js"></script>
+  <script>
+    const CELL = 16, ROWH = CELL * 0.9;
+    const rows = Math.ceil(800 / ROWH);
+    // Fair Isle: a border of peaks and a row of dots, top and bottom; dotted body
+    const band = (r) => {
+      if (r === 1 || r === 9) return () => 'w';
+      if (r >= 3 && r <= 7) return (c) => { const k = r - 3, m = (c % 10); return Math.abs(m - 5) <= k ? 'w' : 'r'; };
+      return null;
+    };
+    Scene.knit(document.getElementById('knit'), { cell: CELL, motif: (c, r) => {
+      const top = band(r - 0), bot = band(rows - 1 - r);
+      if (top) return top(c);
+      if (bot) return bot(c);
+      if (r > 12 && r < rows - 13 && (r % 8 === 4) && ((c + (r % 16 === 4 ? 0 : 6)) % 12 === 0)) return 'w';
+      return 'r';
+    }});
+
+    // fifteen knitted patches, cream, sewn on with red running stitch
+    const X0 = 630, DX = 140, Y0 = 206, DY = 172, R = 54;
+    const centers = SFX_EFFECTS.map((fx, i) => [X0 + (i % 5) * DX, Y0 + Math.floor(i / 5) * DY]);
+    const pat = document.getElementById('patches');
+    Scene.knit(pat, { cell: 10, base: 'c', colors: { c: ['#FFFFFF', '#F3ECE2', '#C9BBAA'] }, fuzz: 0.15 });
+    const mask = centers.map(([x, y]) => `radial-gradient(circle ${R}px at ${x}px ${y}px, #000 ${R - 1}px, transparent ${R}px)`).join(',');
+    pat.style.webkitMaskImage = mask; pat.style.maskImage = mask;
+    const st = document.getElementById('stitch');
+    Scene.fit(st);
+    centers.forEach(([x, y]) => {
+      Scene.el('circle', { cx: x, cy: y, r: R - 7, fill: 'none', stroke: '#A3101E', 'stroke-width': 3, 'stroke-dasharray': '7 5', 'stroke-linecap': 'round' }, st);
+      Scene.el('circle', { cx: x, cy: y, r: R - 0.5, fill: 'none', stroke: '#B9A994', 'stroke-width': 1.5, opacity: 0.6 }, st);
+    });
+    const tags = document.getElementById('tags');
+    SFX_EFFECTS.forEach((fx, i) => {
+      const [x, y] = centers[i];
+      const t = document.createElement('div');
+      t.className = 'fx';
+      t.style.left = (x - 70) + 'px'; t.style.top = (y - 39) + 'px';
+      t.innerHTML = `<img src="../../../${sfxIcon(fx.id)}" alt=""><b>${fx.label}</b>` + (fx.isNew ? '<span class="new">New</span>' : '');
+      tags.appendChild(t);
+    });
+  </script>
+</body></html>

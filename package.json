@@ -9,6 +9,7 @@
     "icons:fx": "node tools/make-fx-stickers.mjs",
     "store": "node tools/store/build.mjs",
     "store:capture": "node tools/store/capture.mjs",
+    "store:xmas": "node tools/store/build.mjs xmas",
     "pack": "powershell -NoProfile -File tools/pack.ps1"
   },
   "devDependencies": {

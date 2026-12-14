@@ -84,6 +84,25 @@ Screenick can't run on Chrome's own pages (chrome://, the Chrome Web Store, othe
 | Small promo tile (440×280) | `promo-small-440x280.png` |
 | Marquee promo tile (1400×560) | `promo-marquee-1400x560.png` |
 
+### Christmas edition images (`store/xmas/`)
+
+A seasonal set in the same slots and sizes, Christmas and New Year, each with its own scene. The regular images above stay as they are, so you can swap back.
+
+| Slot | File | Scene |
+|---|---|---|
+| Screenshot 1 | `xmas/screenshot-1-christmas.png` | Red velvet studio, Santa's glove lowering the page with the Christmas effect |
+| Screenshot 2 | `xmas/screenshot-2-stray-hair.png` | Flat lay on snow, "Still there?" |
+| Screenshot 3 | `xmas/screenshot-3-lineup.png` | Knitted jumper, all 15 effects as sewn-on patches |
+| Screenshot 4 | `xmas/screenshot-4-new-year.png` | Midnight and gold, 2027, Fireworks and Confetti |
+| Screenshot 5 | `xmas/screenshot-5-schedules.png` | Snow globe on a table, schedules for Christmas morning and New Year's Eve |
+| Small promo tile (440×280) | `xmas/promo-small-440x280.png` | Emerald, the logo hanging from a candy cane |
+| Marquee promo tile (1400×560) | `xmas/promo-marquee-1400x560.png` | Snowy miniature stage in the mist |
+
+- **Swap in** around 1 December. Store image changes go through review, so upload them a few days early.
+- **Swap out** in early January (after 6 January at the latest), back to the regular images above.
+- Rebuild with `npm run store:xmas` (templates `tools/store/templates/xmas-*.html`, shared art in `xmas.css`, `xmas.js` and `xmas-scene.js`). The logo is `icons/holiday/logo-512.png`. The effect frames come from `npm run store:capture christmas christmasPop hair`.
+- The big type uses the Windows fonts Bahnschrift and Vivaldi (falling back to Kunstler Script or Segoe Script). Render on Windows so the images match.
+
 ### Additional fields
 
 | Field | Value |
