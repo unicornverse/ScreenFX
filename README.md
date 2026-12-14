@@ -1,6 +1,6 @@
 # Screenick
 
-A "click when bored" Chrome extension. Hit the toolbar icon, pick one of thirteen effects, and
+A "click when bored" Chrome extension. Hit the toolbar icon, pick one of fifteen effects, and
 a full-screen animation plays over whatever tab you're on, then cleans itself up. You
 choose how long it lasts, and you can book one in advance so it ambushes you at 4pm on a
 Tuesday.
@@ -67,7 +67,7 @@ loses its flash and flicker, and particle counts drop across the canvas effects.
 
 ## Where the effects get their behaviour
 
-All thirteen are built on measured physics or on reference photography rather than on
+All fifteen are built on measured physics or on reference photography rather than on
 hand-tuned keyframes, because the details that make something read as real are exactly the
 ones intuition gets wrong:
 

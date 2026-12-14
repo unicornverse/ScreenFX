@@ -10,7 +10,7 @@ Images for every slot are in this folder (see "Graphic assets" at the bottom).
 | Field | Value | Limit |
 |---|---|---|
 | Name | `Screenick` | — |
-| Summary (manifest `description`) | `Click when bored. Thirteen full-screen visual pranks for whatever tab you are on, on demand or on a timer.` | 132 chars (this is 108) |
+| Summary (manifest `description`) | `Click when bored. Fifteen full-screen visual pranks for whatever tab you are on, on demand or on a timer.` | 132 chars (this is 105) |
 | Version | `2.0.2` | must go up on every upload |
 
 ---
@@ -30,7 +30,8 @@ Images for every slot are in this folder (see "Graphic assets" at the bottom).
 ```
 Screenick turns whatever tab you're on into a two-second prank. Click the toolbar icon, pick an effect, and a full-screen animation plays over the real page, then cleans itself up. Nothing on the page is changed.
 
-THIRTEEN EFFECTS
+FIFTEEN EFFECTS
+• Christmas: snow, twinkling lights and gifts to pop open. Santa may fly by.
 • Black hole: bends the page around it, then swallows it whole.
 • Snap: one snap, and the page crumbles to dust and blows away.
 • Prison bars: rusted steel bars slam down and cast shadows on the page.
@@ -44,6 +45,7 @@ THIRTEEN EFFECTS
 • Underwater: water rises and the page wobbles under caustics and fish.
 • Deep freeze: frost grows over the glass and blurs the page behind it.
 • Thunderstorm: rain runs down the glass and lightning lights the page.
+• Stray hair: a hair lands on the screen. Good luck brushing it off.
 
 Or hit Surprise me for a random one.
 

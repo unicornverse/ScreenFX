@@ -128,8 +128,8 @@
         const d = Math.hypot(x - ox, y - oy);
         const step = clamp(2.5 + d * 0.01, 2.5, 10);
         curv = clamp(curv + (rnd() - 0.5) * 0.0005, -0.0018, 0.0018);
-        h += curv * step + rnd.g() * 0.035 * Math.sqrt(step / 5);
-        if (rnd() < 0.006 * step / 5) h += rnd.r(-0.16, 0.16);    // a small kink
+        h += curv * step + rnd.g() * 0.02 * Math.sqrt(step / 5);
+        if (rnd() < 0.01 * step / 5) h += rnd.r(-0.22, 0.22);     // a sudden kink
         if (w.steer) h = w.steer(x, y, h);
         let nx = x + Math.cos(h) * step, ny = y + Math.sin(h) * step;
         // radials leave the crush zone together; don't let them stop each other
@@ -171,15 +171,15 @@
         const j = A.pts.findIndex((q) => Math.hypot(q[0] - ox, q[1] - oy) >= rT);
         if (j < 1) continue;
         const P = A.pts[j];
-        const phi = Math.atan2(P[1] - oy, P[0] - ox);
-        const bow = rnd.r(1.5, 5);
+                const k2 = B.pts.findIndex((q) => Math.hypot(q[0] - ox, q[1] - oy) >= rT * rnd.r(0.9, 1.1));
+        if (k2 < 1) continue;
+        const Q = B.pts[k2];
         queue.push({
-          x: P[0], y: P[1], s: P[2], h: phi + Math.PI / 2 + rnd.r(-0.15, 0.15), depth: 3, parent: A.id, kind: 2,
+          x: P[0], y: P[1], s: P[2], h: Math.atan2(Q[1] - P[1], Q[0] - P[0]) + rnd.r(-0.1, 0.1), depth: 3, parent: A.id, kind: 2,
           len: gap * rT * 1.5 + 15,
           steer: (x, y, h) => {
-            const ph = Math.atan2(y - oy, x - ox), rho = Math.hypot(x - ox, y - oy);
-            const want = ph + Math.PI / 2 - clamp((rT - rho) / rT * bow, -0.7, 0.7);
-            return h + angDiff(want, h) * 0.3;
+            // concentric cracks run in near-straight chords and end on a radial
+            return h + angDiff(Math.atan2(Q[1] - y, Q[0] - x), h) * 0.35;
           }
         });
       }
@@ -212,7 +212,7 @@
       const x = ox + Math.cos(a) * rho, y = oy + Math.sin(a) * rho;
       const dx = Math.cos(dir) * l, dy = Math.sin(dir) * l;
       crush.micro.push([x - dx, y - dy, x + dx, y + dy,
-        rnd.r(0.15, 0.5) * kB(x, y), rnd.r(0.15, 0.4) * kD(x, y)]);
+        rnd.r(0.25, 0.7) * kB(x, y), rnd.r(0.25, 0.55) * kD(x, y)]);
     }
     for (let i = 0; i < 110; i++) {
       const a = rnd.r(0, 6.283), rho = Math.abs(rnd.g()) * rc * 0.9;
@@ -243,12 +243,14 @@
         const tip = clamp((Ltot - along) / 45, 0.3, 1);
         // visibility wanders along the crack; some stretches nearly vanish
         const v = noise1(c.id, a[2] / nScale);
-        const m = (0.12 + 0.88 * clamp((v - 0.2) / 0.55, 0, 1)) * tip * aBase * (0.6 + 0.4 * Math.exp(-d / (reach * 0.35)));
+        const m = (0.3 + 0.7 * clamp((v - 0.2) / 0.55, 0, 1)) * tip * aBase * (0.75 + 0.25 * Math.exp(-d / (reach * 0.35)));
         const glint = Math.pow(f, 1.6);
-        const ab = (0.1 + 0.8 * glint) * m * kB(mx, my);
-        const ad = (0.26 + 0.3 * (1 - glint)) * m * kD(mx, my);
+        // a sharp specular glint where the fracture face meets the light
+        const spark = Math.pow(clamp((noise1(c.id + 0.5, a[2] / 9) - 0.6) / 0.4, 0, 1), 2) * glint;
+        const ab = clamp((0.18 + 0.82 * glint) * m * kB(mx, my) + spark * 0.8, 0, 1);
+        const ad = (0.42 + 0.33 * (1 - glint)) * m * kD(mx, my);
         if (ab < 0.015 && ad < 0.015) continue;
-        const w = (0.45 + 0.75 * near) * (0.75 + 0.25 * tip) * (c.kind === 2 ? 0.85 : 1);
+        const w = (0.75 + 0.75 * near) * (0.75 + 0.25 * tip) * (c.kind === 2 ? 0.85 : 1);
         const op = {
           k: 0, s: a[2], ax: a[0], ay: a[1], bx: b[0], by: b[1], nx, ny, w,
           sb: `rgba(255,255,255,${clamp(ab, 0, 1).toFixed(3)})`,
@@ -256,7 +258,7 @@
         };
         ops.push(op);
         // chipped flakes along cracks near the impact
-        if (d < rc * 10 && rnd() < 0.2 * (1 - d / (rc * 10))) {
+        if (d < rc * 10 && rnd() < 0.28 * (1 - d / (rc * 10))) {
           const sz = rnd.r(1.2, 4.2) * (1 - d / (rc * 13));
           const side = rnd() < 0.5 ? 1 : -1;
           const t = rnd();
@@ -294,7 +296,7 @@
     } else if (o.k === 2) {
       o.frost.forEach(([x, y, r]) => {
         const gr = g.createRadialGradient(x, y, 0, x, y, r);
-        gr.addColorStop(0, 'rgba(238,242,247,.3)');
+        gr.addColorStop(0, 'rgba(238,242,247,.36)');
         gr.addColorStop(0.55, 'rgba(232,237,244,.13)');
         gr.addColorStop(1, 'rgba(232,237,244,0)');
         g.fillStyle = gr;
@@ -417,7 +419,7 @@ void main() {
     }
     col = mix(col, bl / 8.0 * 0.7 + 0.25, k * 0.75);
   }
-  col *= 1.0 + shade * 0.02;
+  col *= 1.0 + shade * 0.035;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;

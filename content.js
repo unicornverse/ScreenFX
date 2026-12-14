@@ -50,7 +50,7 @@
      open tab would otherwise win forever: re-injecting is a no-op, so any
      newly added effect silently does nothing until that tab is reloaded. The
      version check turns "reload every tab" into "the newest build wins". */
-  const RUNTIME = 6;
+  const RUNTIME = 7;
   const prev = window.__screenick;
   if (prev) {
     if (prev.version === RUNTIME) return;      // same build, nothing to do

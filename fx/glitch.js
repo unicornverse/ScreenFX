@@ -6,214 +6,165 @@
   const { R, SPRING, SPRING_MS, rand, rint, pick, clamp, svgFrom, el, div, later, listen, loop, canvasLayer, envelope, easeOut3, easeIn2, shake, breathe, pageLuminance, gl, lockScroll, blocks } = sfx.kit;
 
   /* ========================================================================
-   * 4. GLITCH: a digital video pipeline losing the stream, applied to the
-   *    real page.
+   * 4. GLITCH: the user's own screen failing — GPU, link and panel — applied
+   *    to the real page snapshot.
    *
-   *    MODEL. The page snapshot is treated as a decoded frame of a block-coded
-   *    video (MPEG/H.264 style) shown through a GPU and an HDMI link, and the
-   *    failures are the ones each stage really shows:
+   *    WHAT REAL FAILURES LOOK LIKE (and what this draws)
+   *    GPU / driver crash
+   *    - Macroblock-aligned garbage: 16px tiles showing the wrong texture
+   *      (the same fragment repeated along a run), DC-only 8x8 blocks (the AC
+   *      coefficients are gone, each block one flat colour), stale tiles from
+   *      the previous frame, and uninitialised VRAM (two-colour bit stripes).
+   *    - Whole-frame stalls: the broken frame freezes, then jumps.
+   *    - Wrong pixel format: red and blue swapped, or the colour depth crushed
+   *      to a few levels with an ordered dither.
+   *    - Wrong mode / pitch: the picture repeated twice side by side.
+   *    HDMI / DisplayPort link
+   *    - Horizontal tearing on slice-aligned bands, shifted by exact pixel
+   *      multiples (no wobble), with the channels slipping on torn lines only.
+   *    - Sync loss: the frame rolls vertically with a black blanking bar.
+   *    - Dropout: black frames; on long settings the monitor briefly puts up
+   *      its "No Signal" box, then re-locks with garbage.
+   *    - Scan-out offset: the whole picture displaced by a macroblock multiple.
+   *    Codec
+   *    - Slice loss to the classic dark green (zeroed YCbCr) or concealment,
+   *      and datamosh drag of stale pixels on some later bursts.
+   *    LCD panel
+   *    - Stuck horizontal bands: a band shifted by an exact offset (or one
+   *      line held down the band) that STAYS through the calm gaps.
+   *    - Single-pixel coloured columns that appear and persist, even over
+   *      the black frames, because they are in the glass, not the signal.
    *
-   *    Decoder
-   *    - Transform quantisation. Each 8x8 block is re-coded through a 4-point
-   *      DCT (DC plus the first AC terms) with a brutal quantiser step, in
-   *      YCbCr. The DC term survives, so mean luminance is kept: no flashing.
-   *    - Datamosh. When an I-frame is lost the decoder keeps applying P-frame
-   *      motion vectors to stale pixels. The last output frame is copied into
-   *      a texture (GPU-side copy) and moshed macroblocks resample it along a
-   *      coherent vector field, so content smears until the next I-frame.
-   *    - Skipped / stale macroblocks: a block simply repeats what the previous
-   *      frame had there, corruption included.
-   *    - Slice loss: the rest of a macroblock row is lost. Zeroed YCbCr
-   *      decodes to the famous dark green (0,135,0); with concealment the
-   *      previous frame shows through instead.
-   *    - 4:2:0 chroma decimated and slipping against luma, wrong-chroma blocks
-   *      (Cb/Cr crossed or inverted, luma intact).
-   *    Framebuffer / link
-   *    - Wrong pitch: a band read back with the wrong row stride, so the
-   *      picture shears diagonally and wraps.
-   *    - Scan-out offset: the whole frame displaced by a macroblock multiple,
-   *      wrapping, for a few frames.
-   *    - Low bit depth on a few bands (posterised, ordered dither).
-   *    - Line-buffer tearing on slice-aligned bands, sync slip shearing
-   *      everything below a line, line-hold dropout bands, slight RGB slip.
-   *    - Frame freeze (the picture stalls mid-corruption) and stutter (the
-   *      decoder ping-pongs two frames at a few Hz).
-   *    - One HDMI dropout on longer settings: a short black frame, then the
-   *      link re-locks with garbage and settles.
+   *    CADENCE. The first frame is already broken: the crash is drawn
+   *    synchronously before glitch() returns, re-rolls a couple of times,
+   *    freezes, then cuts hard to a calm page that is "almost normal" (a dead
+   *    column, a stuck band). Bursts then arrive at irregular gaps, each one
+   *    worse than the last, with hard cuts in and out (no easing), freezes,
+   *    and sparse large events. The finale is the most violent burst, then a
+   *    hard cut to the clean page, like the display just recovered.
    *
-   *    Deliberately left out: triangle shards, checkerboards, stuck pixel
-   *    lines, snow, colour overflow. Each one reads as a "glitch filter"
-   *    rather than a real failure on a web page; restraint sells it.
-   *
-   *    CADENCE. Mostly calm: between bursts the canvas is hidden and the live
-   *    page shows. The first hiccup is tiny and comes early; gaps shrink and
-   *    bursts lengthen and grow along an escalation curve that peaks around
-   *    80% of the way through, with some bursts arriving as stuttering
-   *    clusters. A freeze (two on 12s+) lands in the escalation; on 6s+ the
-   *    link drops near the peak. Then a couple of mild aftershocks, a clean
-   *    I-frame, and the last ~10% of the duration is the untouched page.
-   *    Timing scales with ctx.duration: 3s is one tight escalation, 30s is
-   *    long calm stretches building to a dense finale.
-   *
-   *    PHOTOSENSITIVITY. Nothing inverts. Large-area events are spaced at
-   *    least 400ms apart (never more than 3 a second) and band-limited, except
-   *    the scan-out offset (same picture, displaced) and the single dropout. Block re-coding keeps local mean luminance. ctx.reduced gives one
-   *    static, gently degraded frame that fades in and out with no strobing.
+   *    PHOTOSENSITIVITY. Large-area events (black, inversion, roll, repeat,
+   *    scan-out shift, colour swap) are at least 400ms apart, so never more
+   *    than 3 a second; inversion fires at most twice, 1.5s+ apart. Tile and
+   *    band corruption is local and mostly keeps the page's own colours.
+   *    ctx.reduced: a static broken frame whose blocks and bands change only
+   *    every 1.2-1.8s, with no black, inversion, roll or colour swap.
    * ====================================================================== */
 
   const FRAG = `
 uniform sampler2D uPrev;
-uniform float uHasPrev;
-uniform float uAmt, uSeed, uMoshSeed, uBlk, uMosh, uTear, uRgb, uChroma, uCrush, uBlack;
-uniform vec4 uSlice;  // x first row, y first column, z rows, w mode (1 green, 2 conceal)
-uniform vec4 uDrop;   // x top px, y height px, z on
-uniform vec2 uSkew;   // x slip line px, y shear px
-uniform vec2 uShift;  // whole-frame scan-out offset, px
-uniform vec3 uPitch;  // wrong row pitch on a band: x top px, y height px, z pitch px (0 off)
-const float PI = 3.14159265;
+uniform float uHasPrev, uSeed, uMoshSeed, uBlk, uTear, uRgb, uGarb, uMosh, uCrush;
+uniform float uBlack, uInvert, uSwap, uDup, uRoll;
+uniform vec2 uShift;     // scan-out offset, px
+uniform vec4 uSlice;     // x first mb row, y first mb column, z rows, w mode (1 green, 2 conceal)
+uniform vec4 uBands[4];  // x top, y height, z dx, w mode (1 shifted, 2 line held, 3 shifted + stale)
+uniform vec4 uLines[8];  // x column (px centre, 0 = unused), yzw colour
 
 vec3 pg(vec2 p) { return pageAt(clamp(p, vec2(0.5), uRes - 0.5)).rgb; }
 vec3 pv(vec2 p) { p = clamp(p, vec2(0.5), uRes - 0.5); return texture2D(uPrev, vec2(p.x / uRes.x, 1.0 - p.y / uRes.y)).rgb; }
-vec3 toYCC(vec3 c) { float y = dot(c, vec3(0.299, 0.587, 0.114)); return vec3(y, (c.b - y) * 0.564, (c.r - y) * 0.713); }
-vec3 toRGB(vec3 y) { return vec3(y.x + 1.403 * y.z, y.x - 0.344 * y.y - 0.714 * y.z, y.x + 1.773 * y.y); }
-float wrapX(float x) { return mod(x, uRes.x); }
-
-// The decoded picture at source position q: per-band RGB misregistration and
-// decimated, delayed 4:2:0 chroma.
-vec3 base(vec2 q, float band) {
-  float s = uRgb * (0.35 + 1.3 * hash12(vec2(band, uSeed + 4.4)));
-  vec3 c = vec3(pg(vec2(wrapX(q.x + s), q.y)).r, pg(q).g, pg(vec2(wrapX(q.x - s), q.y)).b);
-  if (uChroma > 0.0) {
-    float cs = 2.0 + floor(uChroma * 3.0) * 2.0;
-    vec2 cell = vec2(cs * 2.0, cs);
-    vec2 cq = (floor(q / cell) + 0.5) * cell + vec2(uChroma * 7.0, 0.0);
-    vec3 cc = toYCC(pg(vec2(wrapX(cq.x), cq.y)));
-    vec3 yc = toYCC(c);
-    c = toRGB(vec3(yc.x, mix(yc.yz, cc.yz, min(1.0, uChroma * 1.4))));
-  }
-  return c;
-}
-
-// One 8x8 block re-coded: 4x4 decimated 4-point DCT, DC + first AC terms,
-// coarse quantiser, chroma reduced to a single DC pair.
-vec3 dctBlock(vec2 sp, vec2 shift, float qs) {
-  vec2 o = floor(sp / 8.0) * 8.0;
-  vec2 f = (sp - o) / 8.0;
-  float c00 = 0.0, c10 = 0.0, c01 = 0.0, c11 = 0.0;
-  vec2 ch = vec2(0.0);
-  for (int j = 0; j < 4; j++) {
-    for (int i = 0; i < 4; i++) {
-      vec2 tp = o + vec2(float(i), float(j)) * 2.0 + 1.0 + shift;
-      vec3 y = toYCC(pg(vec2(wrapX(tp.x), tp.y)));
-      float bx = cos(PI * (float(i) + 0.5) / 4.0);
-      float by = cos(PI * (float(j) + 0.5) / 4.0);
-      c00 += y.x; c10 += y.x * bx; c01 += y.x * by; c11 += y.x * bx * by;
-      ch += y.yz;
-    }
-  }
-  c00 /= 16.0; c10 /= 8.0; c01 /= 8.0; c11 /= 4.0;
-  c00 = floor(c00 * 32.0 + 0.5) / 32.0;
-  c10 = floor(c10 / qs + 0.5) * qs;
-  c01 = floor(c01 / qs + 0.5) * qs;
-  c11 = floor(c11 / (qs * 2.0) + 0.5) * qs * 2.0;
-  ch = floor(ch / 16.0 * 10.0 + 0.5) / 10.0;
-  float Y = c00 + c10 * cos(PI * f.x) + c01 * cos(PI * f.y) + c11 * cos(PI * f.x) * cos(PI * f.y);
-  return toRGB(vec3(Y, ch));
+float wx(float x) { return mod(x, uRes.x); }
+vec3 rgbAt(vec2 q, float s) {
+  if (s == 0.0) return pg(q);
+  return vec3(pg(vec2(wx(q.x + s), q.y)).r, pg(q).g, pg(vec2(wx(q.x - s), q.y)).b);
 }
 
 void main() {
-  vec2 sp = cssPos();
-  if (uBlack > 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }   // link down
-  if (uAmt <= 0.0 && uPitch.z == 0.0 && uShift == vec2(0.0)) { gl_FragColor = vec4(pg(sp), 1.0); return; }
-
-  // scan-out start address off by a slice / macroblock multiple
-  sp = mod(sp + uShift, uRes);
-
-  // a band of the framebuffer read back with the wrong row pitch
-  if (uPitch.z > 0.0 && sp.y >= uPitch.x && sp.y < uPitch.x + uPitch.y) {
-    float a = floor(sp.y - uPitch.x) * uPitch.z + floor(sp.x);
-    sp = vec2(mod(a, uRes.x), uPitch.x + floor(a / uRes.x)) + 0.5;
+  vec2 s0 = floor(cssPos()) + 0.5;      // the physical pixel (panel space)
+  vec2 p = s0;
+  vec3 col = vec3(0.0);
+  bool blank = uBlack > 0.5;
+  if (!blank && uRoll != 0.0) {         // vertical sync lost: picture rolls past a blanking bar
+    float y = mod(p.y + uRoll, uRes.y + 48.0);
+    if (y >= uRes.y) blank = true; else p.y = y;
   }
+  if (!blank) {
+    if (uDup > 1.0) p.x = floor(mod(p.x * uDup, uRes.x)) + 0.5;   // wrong mode: picture repeated
+    p = mod(p + uShift, uRes);
 
-  // horizontal sync: slice-aligned band offsets, line jitter, sync slip
-  float bh = 16.0 * (1.0 + floor(hash12(vec2(uSeed, 1.7)) * 4.0));
-  float band = floor(sp.y / bh);
-  float torn = step(1.0 - 0.6 * uTear, hash12(vec2(band, uSeed * 1.31)));
-  float dx = torn * (hash12(vec2(band, uSeed + 9.2)) - 0.5) * 2.0 * (8.0 + 130.0 * uTear * uTear);
-  dx += (hash12(vec2(floor(sp.y), uSeed)) - 0.5) * 2.0 * uTear;
-  if (uSkew.y != 0.0 && sp.y > uSkew.x) dx += uSkew.y * min(1.0, (sp.y - uSkew.x) / 80.0);
-  vec2 shift = vec2(floor(dx + 0.5), 0.0);
-  vec2 q = vec2(wrapX(sp.x + shift.x), sp.y);
-
-  vec2 mb = floor(sp / 16.0);
-  // errors run along a macroblock row until the decoder resyncs
-  float runL = 1.0 + floor(hash12(vec2(mb.y, uSeed + 3.3)) * 7.0);
-  vec2 run = vec2(floor(mb.x / runL), mb.y);
-  float hm = hash12(run + fract(uSeed * 0.1234) * 97.0);
-  float cl = vnoise(mb * 0.21 + uSeed * 3.7);
-  float hot = 0.1 + 3.2 * cl * cl * cl;                    // corruption clusters
-  float mcl = vnoise(mb * 0.17 + uMoshSeed * 5.1) * 0.72 + hash12(mb + uMoshSeed) * 0.28;
-  bool sliceHit = uSlice.w > 0.0 && mb.y >= uSlice.x && mb.y < uSlice.x + uSlice.z && (mb.y > uSlice.x || mb.x >= uSlice.y);
-  vec3 col;
-
-  if (sliceHit && uSlice.w < 1.5) {
-    // lost slice, no concealment: zeroed YCbCr decodes to dark green
-    col = vec3(0.0, 0.53, 0.0) + (hash12(mb + uSeed) - 0.5) * 0.04;
-  } else if (sliceHit) {
-    col = uHasPrev > 0.5 ? pv(sp) : base(q, band);
-  } else if (uMosh > 0.0 && mcl > 1.0 - uMosh) {
-    // datamosh: stale pixels dragged along this macroblock's motion vector
-    vec2 mv = vec2(vnoise(mb * 0.13 + uMoshSeed * 2.3), vnoise(mb * 0.13 + uMoshSeed * 2.3 + 7.7)) - 0.5;
-    mv = floor(mv * 14.0 * 2.0 + 0.5) / 2.0;          // half-pel vectors
-    col = uHasPrev > 0.5 ? pv(sp - mv) : base(q - mv, band);
-  } else if (hm < uBlk * hot) {
-    // a corrupt block: what kind depends on which syntax element was hit
-    float kind = hash12(run * 1.37 + uSeed + 5.0);
-    if (kind < 0.36) {
-      // residual lost: coarse re-quantisation, sometimes with Cb/Cr crossed
-      vec3 y = toYCC(dctBlock(sp, shift, mix(0.05, 0.6, hash12(mb * 1.7 + uSeed))));
-      float hc = hash12(mb + uSeed * 0.71);
-      if (uChroma > 0.4 && hc > 0.7) y.yz = hc > 0.85 ? y.zy : -y.yz;
-      col = toRGB(y);
-    } else if (kind < 0.62) {
-      // motion vector corrupt: the run predicts from the wrong place
-      vec2 off = floor((hash22(run + floor(uSeed)) - 0.5) * vec2(46.0, 18.0) + 0.5) * 8.0;
-      col = base(vec2(wrapX(q.x + off.x), q.y + off.y), band);
-    } else if (kind < 0.7) {
-      // chroma DC corrupt: luma intact, the colour of the whole block wrong
-      vec3 y = toYCC(dctBlock(sp, shift, 0.08));
-      y.yz = (hash22(run * 2.1 + uSeed) - 0.5) * 0.36 * (0.12 + 0.88 * 4.0 * y.x * (1.0 - y.x));
-      col = toRGB(y);
-    } else if (kind < 0.8 && uHasPrev > 0.5) {
-      // skipped macroblock: whatever the last frame had here, stale
-      col = pv(sp);
-    } else {
-      // streak: the decoder repeats the block's edge column or top row
-      vec2 o = floor(sp / 16.0) * 16.0;
-      vec2 s2 = hm > uBlk * hot * 0.5 ? vec2(wrapX(o.x + shift.x), q.y) : vec2(q.x, o.y);
-      col = base(s2, band);
+    // stuck bands (persist across bursts)
+    bool stale = false;
+    for (int i = 0; i < 4; i++) {
+      vec4 b = uBands[i];
+      if (b.y > 0.0 && p.y >= b.x && p.y < b.x + b.y) {
+        if (b.w > 1.5 && b.w < 2.5) p.y = b.x + 0.5;
+        else p.x = wx(p.x - b.z);
+        if (b.w > 2.5) stale = true;
+      }
     }
-  } else {
-    col = base(q, band);
-  }
 
-  // bit errors on bands: low bit depth with an ordered dither
-  float cb = floor(sp.y / (bh * 2.0));
-  if (uCrush > 0.0 && hash12(vec2(cb, uSeed + 2.9)) > 1.0 - 0.25 * uCrush) {
-    float L = 3.0 + floor(hash12(vec2(cb, uSeed + 5.3)) * 4.0);
-    vec2 d2 = mod(floor(sp), 2.0);
-    float dith = (d2.x * 2.0 + d2.y - 1.5) / 4.0 / L;
-    col = floor((col + dith) * L + 0.5) / L;
-  }
+    // link tearing: slice-aligned bands displaced by exact multiples of 4px
+    float bh = 8.0 * (1.0 + floor(hash12(vec2(uSeed, 1.7)) * 5.0));
+    float band = floor(p.y / bh);
+    float torn = step(1.0 - 0.6 * uTear, hash12(vec2(band, uSeed * 1.31)));
+    float k = floor((hash12(vec2(band, uSeed + 9.2)) - 0.5) * 2.0 * (1.0 + 36.0 * uTear * uTear) + 0.5);
+    vec2 q = vec2(wx(p.x + torn * k * 4.0), p.y);
+    float rs = torn * uRgb * floor(1.0 + 3.0 * hash12(vec2(band, uSeed + 4.4)));
 
-  // line-buffer underrun: one line held down the whole band
-  if (uDrop.z > 0.0 && sp.y >= uDrop.x && sp.y < uDrop.x + uDrop.y) {
-    col = base(vec2(q.x, uDrop.x), band);
-  }
+    vec2 mb = floor(p / 16.0);
+    float runL = 1.0 + floor(hash12(vec2(mb.y, uSeed + 3.3)) * 8.0);   // errors run along the row
+    vec2 run = vec2(floor(mb.x / runL), mb.y);
+    float hm = hash12(run + fract(uSeed * 0.1234) * 97.0);
+    float cl = vnoise(mb * vec2(0.09, 0.16) + uSeed * 3.7);
+    float hot = 0.04 + 4.5 * cl * cl * cl * cl;                                // clustered, not uniform
+    bool sliceHit = uSlice.w > 0.0 && mb.y >= uSlice.x && mb.y < uSlice.x + uSlice.z && (mb.y > uSlice.x || mb.x >= uSlice.y);
 
+    if (stale && uHasPrev > 0.5) {
+      col = pv(p);
+    } else if (sliceHit && uSlice.w < 1.5) {
+      col = vec3(0.0, 0.53, 0.0);                                         // zeroed YCbCr
+    } else if (sliceHit) {
+      col = uHasPrev > 0.5 ? pv(s0) : pg(q);
+    } else if (uMosh > 0.0 && vnoise(mb * 0.17 + uMoshSeed * 5.1) * 0.72 + hash12(mb + uMoshSeed) * 0.28 > 1.0 - uMosh) {
+      vec2 mv = vec2(vnoise(mb * 0.13 + uMoshSeed * 2.3), vnoise(mb * 0.13 + uMoshSeed * 2.3 + 7.7)) - 0.5;
+      mv = floor(mv * 28.0 + 0.5);
+      col = uHasPrev > 0.5 ? pv(s0 - mv) : pg(q - mv);
+    } else if (hm < uBlk * hot) {
+      float kind = hash12(run * 1.37 + uSeed + 5.0);
+      if (kind < 0.28) {
+        // DC only: each 8x8 block one flat colour, with a DC prediction error
+        vec2 c8 = floor(q / 8.0);
+        col = floor(pg(c8 * 8.0 + 4.0) * 24.0 + 0.5) / 24.0 + (hash12(c8 + uSeed) - 0.5) * 0.14;
+      } else if (kind < 0.52) {
+        // wrong texture: one 16px fragment repeated along the run
+        vec2 src = floor(hash22(run + floor(uSeed)) * (uRes - 32.0) / 16.0) * 16.0;
+        col = pg(src + mod(p, 16.0));
+      } else if (kind < 0.7) {
+        // wrong reference: the run copied from elsewhere, 8px aligned
+        vec2 off = floor((hash22(run + floor(uSeed) + 7.0) - 0.5) * vec2(40.0, 16.0) + 0.5) * 8.0;
+        col = rgbAt(vec2(wx(q.x + off.x), q.y + off.y), rs);
+      } else if (kind < 0.7 + 0.08 * uGarb) {
+        // uninitialised VRAM: two-colour bit stripes
+        vec3 cA = step(0.5, vec3(hash12(run + uSeed), hash12(run + uSeed + 1.3), hash12(run + uSeed + 2.7)));
+        vec3 cB = step(0.5, vec3(hash12(run - uSeed), hash12(run - uSeed + 1.9), hash12(run - uSeed + 3.1)));
+        float bits = step(0.5, hash12(vec2(floor(p.x / 4.0), p.y) + floor(uSeed)));
+        col = mix(cA, cB, bits) * (0.35 + 0.6 * hash12(run + 11.0));
+      } else if (uHasPrev > 0.5 && kind < 0.92) {
+        col = pv(s0);                                                     // skipped: stale tile
+      } else {
+        col = pg(vec2(floor(p.x / 16.0) * 16.0 + 0.5, q.y));               // streak: edge column held
+      }
+    } else {
+      col = rgbAt(q, rs);
+    }
+
+    if (uCrush > 0.0) {                                                   // colour depth crushed
+      vec2 d2 = mod(floor(s0), 2.0);
+      float dith = (d2.x * 2.0 + d2.y - 1.5) / 4.0 / uCrush;
+      col = floor((col + dith) * uCrush + 0.5) / uCrush;
+    }
+    col = mix(col, col.bgr, uSwap);
+    col = mix(col, 1.0 - col, uInvert);
+  }
+  // dead panel columns: in the glass, so they show over everything
+  for (int i = 0; i < 8; i++) {
+    vec4 L = uLines[i];
+    if (L.x > 0.0 && abs(s0.x - L.x) < 0.5) col = L.yzw;
+  }
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;
+
+  const LINE_COLORS = [[1, 0, 1], [0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 0, 0], [0, 0, 1], [1, 1, 0], [0, 0, 0]];
 
   function glitch(stage, css, ctx) {
     let fx = null;
@@ -224,251 +175,285 @@ void main() {
     if (!fx) return glitchCss(stage, css, ctx);
     lockScroll();
 
-    const total = ctx.duration;
+    const D = ctx.duration;
     const cv = fx.canvas;
     const g = fx.gl;
     const W = fx.W, H = fx.H;
+    const TAIL = clamp(D * 0.06, 250, 900);          // the recovered page, untouched
+    const END = D - TAIL;
 
-    const zero = () => {
-      fx.set('uAmt', 0); fx.set('uBlk', 0); fx.set('uMosh', 0); fx.set('uBlack', 0);
-      fx.set('uTear', 0); fx.set('uRgb', 0); fx.set('uChroma', 0); fx.set('uCrush', 0);
-      fx.set('uSlice', [0, 0, 0, 0]); fx.set('uDrop', [0, 0, 0, 0]); fx.set('uSkew', [0, 0]);
-      fx.set('uShift', [0, 0]); fx.set('uPitch', [0, 0, 0]);
-      fx.set('uHasPrev', 0); fx.set('uSeed', 1); fx.set('uMoshSeed', 1);
-    };
-    zero();
-
-    if (ctx.reduced) {
-      // One static, gently degraded frame. No strobe, no motion.
-      fx.set('uAmt', 0.3); fx.set('uRgb', 1.2); fx.set('uChroma', 0.45); fx.set('uBlk', 0.05);
-      fx.set('uSeed', rand(1, 50));
-      fx.draw(0);
-      const fade = Math.min(600, total / 4);
-      cv.style.opacity = '0';
-      cv.style.transition = `opacity ${fade}ms cubic-bezier(0.22,1,0.36,1)`;
-      later(() => { cv.style.opacity = '1'; }, 30);
-      later(() => { cv.style.opacity = '0'; }, Math.max(0, total - fade));
-      return total;
-    }
-
-    // ---- previous-frame buffer for datamosh / stale blocks / concealment ---
+    // ---- previous-frame buffer (stale tiles, mosh, frozen bands) -----------
     const prevTex = g.createTexture();
     g.activeTexture(g.TEXTURE2);
     g.bindTexture(g.TEXTURE_2D, prevTex);
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, cv.width, cv.height, 0, g.RGBA, g.UNSIGNED_BYTE, null);
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
     fx.set('uPrev', 2, '1i');
     let hasPrev = false;
-    const grabPrev = () => {
+
+    // ---- persistent panel / band defects -------------------------------------
+    const lines = [];                                // {at, x, c}
+    const addLine = (at) => {
+      if (lines.length >= 8) return;
+      const x = Math.floor(rand(0.03, 0.97) * W) + 0.5;
+      const c = pick(LINE_COLORS);
+      lines.push({ at, x, c });
+      if (lines.length < 8 && Math.random() < 0.3) lines.push({ at, x: x + 1, c });
+    };
+    const stuck = [];                                // {a, b, y, h, dx, mode}
+    const addStuck = (a, len) => {
+      const h = 8 * rint(1, 6);
+      stuck.push({ a, b: a + len, y: 8 * rint(1, Math.floor((H - h) / 8) - 1), h,
+        dx: (Math.random() < 0.5 ? -1 : 1) * 8 * rint(1, 14), mode: pick([1, 1, 1, 2, 3]) });
+    };
+
+    const lineArr = new Float32Array(32);
+    const bandArr = new Float32Array(16);
+    const setDefects = (tt, extraBands) => {
+      lineArr.fill(0);
+      let n = 0;
+      for (const l of lines) if (l.at <= tt && n < 8) { lineArr.set([l.x, l.c[0], l.c[1], l.c[2]], n * 4); n++; }
+      bandArr.fill(0);
+      let m = 0;
+      for (const s of stuck.concat(extraBands || [])) {
+        if (tt < s.a || tt >= s.b || m >= 4) continue;
+        bandArr.set([s.y, s.h, s.dx, s.mode], m * 4); m++;
+      }
+      fx.set('uLines', lineArr, '4fv');
+      fx.set('uBands', bandArr, '4fv');
+      return n + ':' + m + ':' + stuck.filter((s) => tt >= s.a && tt < s.b).map((s) => s.y).join(',');
+    };
+
+    const zero = () => {
+      fx.set('uBlk', 0); fx.set('uTear', 0); fx.set('uRgb', 0); fx.set('uGarb', 0);
+      fx.set('uMosh', 0); fx.set('uCrush', 0); fx.set('uBlack', 0); fx.set('uInvert', 0);
+      fx.set('uSwap', 0); fx.set('uDup', 0); fx.set('uRoll', 0); fx.set('uShift', [0, 0]);
+      fx.set('uSlice', [0, 0, 0, 0]); fx.set('uSeed', 1); fx.set('uMoshSeed', 1);
+    };
+    const draw = (tt) => {
+      fx.set('uHasPrev', hasPrev ? 1 : 0);
+      fx.draw(tt / 1000);
       g.activeTexture(g.TEXTURE2);
       g.bindTexture(g.TEXTURE_2D, prevTex);
       g.copyTexSubImage2D(g.TEXTURE_2D, 0, 0, 0, 0, 0, cv.width, cv.height);
       hasPrev = true;
     };
+    const burstUniforms = (A, seed, o) => {
+      fx.set('uSeed', seed);
+      fx.set('uBlk', 0.5 * A);
+      fx.set('uTear', A);
+      fx.set('uRgb', A > 0.35 ? 1 : 0);
+      fx.set('uGarb', o.garb ? 1 : 0);
+      fx.set('uCrush', o.crush || 0);
+      fx.set('uSwap', o.swap ? 1 : 0);
+      fx.set('uMosh', o.mosh ? clamp(0.15 + 0.4 * A, 0, 0.55) : 0);
+      fx.set('uMoshSeed', o.ms || 1);
+    };
+    zero();
+
+    if (ctx.reduced) {
+      // A static broken frame. Blocks and bands change at most every 1.2s;
+      // no black, inversion, roll, swap or colour crush.
+      addLine(0);
+      let next = rand(1200, 1800), seed = 0;
+      loop((dt, tt) => {
+        if (tt >= END) { cv.style.visibility = 'hidden'; return tt < D ? undefined : false; }
+        if (tt < next) return;
+        next = tt + rand(1200, 1800);
+        seed = rand(1, 200);
+        stuck.length = 0;
+        addStuck(tt, 1e9); addStuck(tt, 1e9);
+        zero();
+        burstUniforms(0.4, seed, {});
+        fx.set('uRgb', 0);
+        setDefects(tt);
+        draw(tt);
+      });
+      zero(); burstUniforms(0.4, rand(1, 200), {}); fx.set('uRgb', 0);
+      addStuck(0, 1e9); setDefects(0); draw(0);      // broken from the first frame
+      return D;
+    }
 
     // ---- timeline -------------------------------------------------------------
-    const TAIL = clamp(total * 0.1, 260, 1400);      // clean, recovered page at the end
-    const END = total - TAIL;                        // the last corruption is over by here
-    const T0 = clamp(total * 0.05, 140, 900);        // first, tiny hiccup
-    const SPAN = Math.max(1, END - T0);
-    const LONG = total >= 6000;
-    // escalation: low and sparse, building to a peak ~80% in, then aftershocks
-    const level = (t) => {
-      const p = clamp((t - T0) / SPAN, 0, 1);
-      return p < 0.8 ? 0.12 + 0.88 * Math.pow(p / 0.8, 1.35) : 0.1 + 0.3 * (1 - (p - 0.8) / 0.2);
+    const bursts = [];   // {a, b, amp, garb, mosh, crush, swap, ms}
+    const freezes = [];  // {a, b}: nothing is drawn, the broken frame just sits there
+    const big = [];      // large-area events, {kind, a, b, ...}
+    const mk = (a, b, amp, o) => {
+      const B = Object.assign({ a, b, amp, garb: false, mosh: false, crush: 0, swap: false, ms: rand(1, 99) }, o);
+      bursts.push(B);
+      return B;
     };
-    const gapLong = clamp(total * 0.11, 320, 3000);
-    const gapShort = clamp(total * 0.01, 60, 220);
-    const durK = clamp(total / 6000, 0.6, 1.25);
+    let inverts = 0;
+    const tryBig = (e) => {
+      if (e.a >= END || big.some((o) => e.a < o.b + 400 && e.b > o.a - 400)) return false;
+      if (e.kind === 'invert') {
+        if (inverts >= 2 || big.some((o) => o.kind === 'invert' && Math.abs(o.a - e.a) < 1500)) return false;
+        inverts++;
+      }
+      e.b = Math.min(e.b, END);
+      big.push(e);
+      return true;
+    };
 
-    const bursts = [];
-    const addBurst = (a, b, amp, extra) => {
-      a = Math.max(0, a); b = Math.min(END, b);
-      if (b - a < 30) return null;
-      const o = Object.assign({ a, b, amp, L: level(a), mosh: false, stutter: false,
-        ms: rand(1, 99), s1: rand(1, 200), s2: rand(1, 200) }, extra);
-      bursts.push(o);
-      return o;
-    };
-    let t = T0;
-    while (t < END - 60) {
-      const L = level(t);
-      const dur = (45 + 560 * L) * rand(0.6, 1.3) * durK;
-      const b = addBurst(t, t + dur, clamp(L * rand(0.8, 1.15), 0.1, 1), {
-        mosh: bursts.length > 0 && Math.random() < 0.1 + 0.45 * L,
-        stutter: L > 0.45 && Math.random() < 0.3
+    // the crash: broken at t=0, a couple of re-rolls, then it hangs
+    const crashRoll = rand(110, 170);
+    const crashFreeze = Math.min(rand(260, 420), D * 0.12);
+    const crash = mk(0, crashRoll + crashFreeze + 1, rand(0.72, 0.86), { garb: true });
+    freezes.push({ a: crashRoll, b: crashRoll + crashFreeze });
+    addLine(0);
+    addStuck(0, rand(900, 1700));
+
+    const FIN = clamp(D * 0.09, 380, 1300);
+    const finA = END - FIN;
+
+    // on long settings the link drops once: black, the monitor's "No Signal" box, re-lock
+    let osdAt = null;
+    if (D >= 9000) {
+      const a = finA * rand(0.55, 0.68);
+      const len = rand(1000, 1400);
+      tryBig({ kind: 'black', a, b: a + len });
+      mk(a - rand(180, 300), a, 0.85, { garb: true });
+      mk(a + len, a + len + rand(260, 420), 1, { garb: true, mosh: true });
+      osdAt = { a: a + rand(250, 380), b: a + len };
+      addLine(a + len);
+    }
+
+    let t = crash.b;
+    for (;;) {
+      const p = clamp(t / finA, 0, 1);
+      const gap = rand(200, 1100) * (1.15 - 0.6 * p) * (Math.random() < 0.2 ? 1.7 : 1);
+      const a = t + gap;
+      const len = rand(70, 360) * (0.7 + 1.1 * p);
+      if (a + len > finA - 160) break;
+      if (bursts.some((b) => a < b.b + 120 && a + len > b.a - 120)) { t = a + len; continue; }
+      const B = mk(a, a + len, clamp(0.32 + 0.62 * p + rand(-0.12, 0.12), 0.25, 1), {
+        garb: Math.random() < 0.25 + 0.55 * p,
+        mosh: p > 0.25 && Math.random() < 0.15 + 0.3 * p,
+        crush: Math.random() < 0.12 + 0.25 * p ? rint(3, 6) : 0
       });
-      let tEnd = t + dur;
-      // the decoder rarely fails once: some bursts trail one or two hiccups
-      if (b && Math.random() < 0.2 + 0.3 * L) {
-        const n = rint(1, 2);
-        for (let i = 0; i < n; i++) {
-          const a = tEnd + rand(40, 120);
-          const m = addBurst(a, a + rand(40, 130), b.amp * rand(0.5, 0.9));
-          if (m) tEnd = m.b;
+      // the frame hangs mid-burst, then jumps
+      if (Math.random() < 0.25 + 0.35 * p) {
+        const fa = a + len * rand(0.3, 0.7);
+        const f = { a: fa, b: fa + rand(150, 320 + 520 * p) };
+        freezes.push(f);
+        B.b = Math.max(B.b, f.b + rand(30, 140));
+      }
+      // one large-area event per burst at most
+      if (Math.random() < 0.3 + 0.5 * p) {
+        const at = B.a + rand(0, 0.6) * (B.b - B.a);
+        const kind = p < 0.3 ? pick(['slice', 'shift', 'roll'])
+          : pick(['slice', 'shift', 'roll', 'roll', 'dup', 'black', 'swap', 'invert', 'slice']);
+        const e = { kind, a: at, b: at + rand(80, 200), r: Math.random(), r2: Math.random() };
+        if (kind === 'roll') { e.b = at + rand(220, 420); e.speed = (Math.random() < 0.5 ? -1 : 1) * rand(1.2, 3.2); }
+        if (kind === 'invert') e.b = at + rand(50, 80);
+        if (kind === 'black') e.b = at + rand(70, 160);
+        if (kind === 'swap') e.b = B.b;
+        if (kind === 'dup') e.b = at + rand(140, 300);
+        if (kind === 'shift') e.off = Math.random() < 0.6 ? [(Math.random() < 0.5 ? -1 : 1) * rint(1, 10) * 16, 0]
+          : [0, (Math.random() < 0.5 ? -1 : 1) * rint(1, 6) * 16];
+        if (tryBig(e)) B.b = Math.max(B.b, e.b);
+      }
+      if (Math.random() < 0.3 + 0.3 * p) addStuck(B.a + rand(0, B.b - B.a), rand(400, 1800) * (0.6 + p));
+      if (Math.random() < 0.15 + 0.3 * p) addLine(B.a);
+      // the decoder rarely fails once: aftershocks
+      let tEnd = B.b;
+      if (Math.random() < 0.3) {
+        for (let i = rint(1, 2); i > 0; i--) {
+          const ma = tEnd + rand(50, 140);
+          if (ma + 140 > finA - 160) break;
+          tEnd = mk(ma, ma + rand(40, 120), B.amp * rand(0.5, 0.85), { garb: B.garb }).b;
         }
       }
-      t = tEnd + (gapLong + (gapShort - gapLong) * L) * rand(0.5, 1.5);
+      t = tEnd;
     }
 
-    // Large-area events: at least 400ms apart, so never more than 3 per second.
-    const big = [];
-    const canBig = (at) => big.every((e) => Math.abs(e.a - at) >= 400);
-
-    // one HDMI dropout on longer settings: degrade, black, re-lock with garbage
-    if (LONG) {
-      const tb = T0 + SPAN * rand(0.72, 0.8);
-      const len = rand(150, 260);
-      {
-        big.push({ kind: 'black', a: tb, b: tb + len });
-        addBurst(tb - rand(160, 320), tb, 0.85);
-        addBurst(tb + len, tb + len + rand(300, 460), 1, { mosh: true });
-      }
-    }
-
-    // full-frame stalls: the picture freezes mid-corruption, then catches up
-    const freezes = [];
-    const nFreeze = total >= 12000 ? 2 : 1;
-    const freezeLen = clamp(total * 0.035, 180, 900);
-    const pickBurst = (lo, hi, minLen) => {
-      const c = bursts.filter((b) => b.b - b.a >= minLen && b.a >= T0 + SPAN * lo && b.a <= T0 + SPAN * hi);
-      return c.length ? pick(c) : null;
-    };
-    for (let i = 0; i < nFreeze; i++) {
-      const b = pickBurst(i === 0 ? 0.45 : 0.25, i === 0 ? 0.78 : 0.55, 120);
-      if (!b || freezes.some((f) => Math.abs(f.a - b.a) < 1000) ||
-          big.some((e) => b.b > e.a - 400 && b.a < e.b + 600)) continue;
-      const a = b.a + rand(0.3, 0.6) * (b.b - b.a);
-      const len = freezeLen * rand(0.8, 1.2);
-      freezes.push({ a, b: a + len });
-      b.b = Math.max(b.b, a + 40);
-      addBurst(a + len, a + len + rand(90, 200), Math.max(0.7, b.amp));
+    // the finale: everything at once, then the display recovers
+    mk(finA, END, 1, { garb: true, mosh: true, crush: Math.random() < 0.5 ? 4 : 0 });
+    addLine(finA);
+    addStuck(finA, FIN); addStuck(finA + FIN * 0.4, FIN);
+    {
+      const e1 = { kind: Math.random() < 0.5 ? 'dup' : 'roll', a: finA + rand(40, 120), b: 0, speed: rand(1.5, 3) };
+      e1.b = e1.a + rand(200, 300);
+      tryBig(e1);
+      tryBig({ kind: 'black', a: END - rand(260, 320) - 100, b: END - rand(160, 220) - 100 });
+      if (!tryBig({ kind: 'invert', a: END - 90, b: END - 30 })) tryBig({ kind: 'shift', a: END - 100, b: END, off: [16 * rint(2, 8), 0] });
     }
 
     bursts.sort((x, y) => x.a - y.a);
-    bursts.forEach((b) => {
-      if (Math.random() > 0.1 + 0.8 * b.L) return;
-      const len = b.b - b.a;
-      const at = b.a + rand(0.1, 0.7) * len;
-      if (!canBig(at)) return;
-      const kind = b.L < 0.35
-        ? pick(['skew', 'drop', 'slice'])
-        : pick(['slice', 'slice', 'drop', 'skew', 'stride', 'stride', 'shift']);
-      const e = { kind, a: at, b: at + rand(80, 200), r: Math.random(), r2: Math.random() };
-      if (kind === 'stride') {
-        e.b = at + rand(60, 160);
-        const top = Math.round(rand(0.15, 0.7) * H);
-        const pitch = Math.random() < 0.75 ? W + (Math.random() < 0.5 ? -1 : 1) * rint(1, 6) * 8 : W * 2;
-        e.pitch = [top, Math.round(rand(0.1, 0.28) * H), pitch];
-      } else if (kind === 'shift') {
-        e.b = at + rand(50, 140);
-        e.off = Math.random() < 0.6 ? [(Math.random() < 0.5 ? -1 : 1) * rint(1, 8) * 16, 0]
-          : [0, (Math.random() < 0.5 ? -1 : 1) * rint(1, 4) * 16];
-      } else if (kind === 'skew') {
-        e.shear = (e.r2 - 0.5) * 2 * rand(20, 60);
+
+    // the monitor's own OSD for the dropout
+    let osd = null;
+    if (osdAt) {
+      css(`${R} .sfx-osd{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);visibility:hidden;
+ min-width:220px;padding:14px 22px;background:#1b1b1b;border:1px solid #4a4a4a;color:#d8d8d8;
+ font:500 15px/1.35 Arial,Helvetica,sans-serif;text-align:center;letter-spacing:.02em;}
+${R} .sfx-osd b{display:block;font-weight:600;font-size:17px;margin-bottom:4px;color:#f0f0f0}`);
+      osd = div('sfx-osd');
+      const hd = el('b'); hd.textContent = 'No Signal';
+      osd.append(hd, document.createTextNode('HDMI 1'));
+      stage.appendChild(osd);
+    }
+
+    // ---- per frame ------------------------------------------------------------
+    let seed = rand(1, 200), nextSeed = 0, A = 0, curB = null, lastSig = '', done = false;
+    let transient = [];
+    const frame = (tt) => {
+      if (osd) osd.style.visibility = tt >= osdAt.a && tt < osdAt.b ? 'visible' : 'hidden';
+      if (freezes.some((f) => tt >= f.a && tt < f.b)) return;     // stall: keep the broken frame
+
+      let cur = null;
+      for (const b of bursts) if (tt >= b.a && tt < b.b && (!cur || b.amp > cur.amp)) cur = b;
+      const ev = big.filter((e) => tt >= e.a && tt < e.b);
+
+      zero();
+      if (cur) {
+        // hard re-rolls at decoder rate: a new broken frame, never a fade
+        if (cur !== curB || tt >= nextSeed) {
+          curB = cur;
+          seed = rand(1, 200);
+          A = cur.amp * rand(0.6, 1.1);
+          nextSeed = tt + rand(60, 150);
+          transient = Math.random() < 0.6 ? [{ a: 0, b: 1e9, y: 8 * rint(0, Math.floor(H / 8) - 4),
+            h: 8 * rint(2, 10), dx: (Math.random() < 0.5 ? -1 : 1) * 8 * rint(2, 30), mode: Math.random() < 0.2 ? 2 : 1 }] : [];
+        }
+        burstUniforms(clamp(A, 0, 1), seed, cur);
+      } else {
+        curB = null;
+        transient = [];
       }
-      big.push(e);
-    });
-
-
-    const env = (b, tt) => clamp(Math.min((tt - b.a) / 30, (b.b - tt) / 60), 0, 1);
-    let seed = rand(1, 50), nextSeed = 0;
-    let drewClean = true, cleanSince = 0;
-    let nextStutter = 0, flip = 0;
-    cv.style.visibility = 'hidden';
-
-    loop((dt, tt) => {
-      if (tt >= total) return false;
-
-      const goClean = () => {
-        if (!drewClean) { zero(); fx.draw(tt / 1000); drewClean = true; cleanSince = tt; cv.style.visibility = 'hidden'; }
-      };
-      if (tt >= END) { goClean(); return; }              // recovered: the page, untouched
-
-      // a stall keeps whatever frame is on screen
-      if (!drewClean && freezes.some((f) => tt >= f.a && tt < f.b)) return;
-
-      let A = 0, cur = null;
-      for (const b of bursts) {
-        if (tt >= b.a && tt < b.b) { const v = b.amp * env(b, tt); if (v >= A) { A = v; cur = b; } }
-      }
-      let black = false, slice = [0, 0, 0, 0], drop = [0, 0, 0, 0], skew = [0, 0], shift = [0, 0];
-      let pitch = [0, 0, 0];
-      for (const e of big) {
-        if (tt < e.a || tt >= e.b) continue;
-        if (e.kind === 'black') black = true;
+      for (const e of ev) {
+        if (e.kind === 'black') fx.set('uBlack', 1);
+        else if (e.kind === 'invert') fx.set('uInvert', 1);
+        else if (e.kind === 'swap') fx.set('uSwap', 1);
+        else if (e.kind === 'dup') fx.set('uDup', 2);
+        else if (e.kind === 'shift') fx.set('uShift', e.off);
+        else if (e.kind === 'roll') fx.set('uRoll', Math.round((tt - e.a) * e.speed));
         else if (e.kind === 'slice') {
           const rows = Math.ceil(H / 16);
-          slice = [Math.floor(e.r * rows * 0.9), Math.floor(e.r2 * W / 16), e.r < 0.5 ? 1 : 2, e.r2 < 0.35 ? 1 : 2];
-        } else if (e.kind === 'drop') {
-          drop = [Math.floor(e.r * (H - 60)), 18 + e.r2 * 30, 1, 0];
-        } else if (e.kind === 'skew') {
-          skew = [e.r * H * 0.8, e.shear];
-        } else if (e.kind === 'stride') {
-          pitch = e.pitch;
-        } else if (e.kind === 'shift') {
-          shift = e.off;
+          fx.set('uSlice', [Math.floor(e.r * rows * 0.9), Math.floor(e.r2 * W / 16), 1 + Math.floor(e.r * 4), e.r2 < 0.4 ? 1 : 2]);
         }
       }
-
-      if (cur) {
-        // fast, noisy flicker inside a burst
-        const step = Math.floor(tt / 70);
-        const h = Math.sin(step * 91.7 + cur.ms * 7.3) * 43758.5453;
-        A = Math.min(1, A * (0.45 + 0.75 * (h - Math.floor(h))));
+      const sig = setDefects(tt, transient);
+      if (!cur && !ev.length) {
+        // calm: the page, plus whatever the panel has kept. Redraw only on change.
+        if (sig === lastSig) return;
       }
+      lastSig = cur || ev.length ? '' : sig;
+      draw(tt);
+    };
 
-      const active = black || A > 0.002 || pitch[2] > 0 || shift[0] !== 0 || shift[1] !== 0;
-      if (!active) { goClean(); return; }
-      if (drewClean) {
-        cv.style.visibility = 'visible';
-        if (tt - cleanSince > 400) hasPrev = false;     // stale data only survives a short gap
-        drewClean = false;
+    loop((dt, tt) => {
+      if (tt >= END) {
+        if (!done) { done = true; cv.style.visibility = 'hidden'; if (osd) osd.remove(); }   // recovered: hard cut
+        return tt < D ? undefined : false;
       }
-
-      if (black) {
-        zero(); fx.set('uBlack', 1); fx.draw(tt / 1000);
-        hasPrev = false;
-        return;
-      }
-
-      // stutter: the decoder ping-pongs two frames at a few Hz
-      if (cur && cur.stutter) {
-        if (tt < nextStutter) return;
-        nextStutter = tt + rand(90, 150);
-        flip ^= 1;
-        seed = flip ? cur.s1 : cur.s2;
-      } else if (tt >= nextSeed) {
-        // otherwise the corruption pattern re-rolls at decoder rate
-        seed = rand(1, 200);
-        const L = cur ? cur.L : 0.5;
-        nextSeed = tt + rand(55, 110) + 160 * (1 - L);
-      }
-
-      fx.set('uBlack', 0);
-      fx.set('uAmt', Math.max(A, 0.001));
-      fx.set('uSeed', seed);
-      fx.set('uMoshSeed', cur ? cur.ms : 1);
-      fx.set('uTear', A);
-      fx.set('uRgb', 0.2 + 1.4 * A);
-      fx.set('uChroma', clamp(A * 1.1, 0, 1));
-      fx.set('uBlk', 0.55 * A);
-      fx.set('uCrush', cur && cur.L > 0.4 ? clamp((A - 0.45) * 1.8, 0, 1) : 0);
-      fx.set('uMosh', cur && cur.mosh ? clamp(0.12 + 0.5 * (tt - cur.a) / Math.max(1, cur.b - cur.a), 0, 0.55) : 0);
-      fx.set('uSlice', slice);
-      fx.set('uDrop', drop);
-      fx.set('uSkew', skew);
-      fx.set('uShift', shift);
-      fx.set('uPitch', pitch);
-      fx.set('uHasPrev', hasPrev ? 1 : 0);
-      fx.draw(tt / 1000);
-      grabPrev();
+      frame(tt);
     });
-
-    return total;
+    frame(0);                                        // the first frame is already broken
+    return D;
   }
 
   /* ---- fallback: no snapshot or no WebGL --------------------------------

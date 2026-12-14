@@ -41,6 +41,28 @@ chrome.storage.onChanged.addListener(handleStorageChanged);
 chrome.commands.onCommand.addListener(handleCommand);
 chrome.runtime.onMessage.addListener(handleMessage);
 
+/* ---------- holiday icon ------------------------------------------------- */
+
+/* From 1 December to 6 January the toolbar icon wears a Santa hat
+   (icons/holiday/, built by `npm run icons:holiday`). setIcon does not survive
+   a browser restart, so this runs every time the worker starts: top-level
+   code runs on every wake, which also flips the icon back after the season. */
+const ICON_SIZES = [16, 32, 48, 128];
+
+function isHolidaySeason(d = new Date()) {
+  const m = d.getMonth(), day = d.getDate();
+  return m === 11 || (m === 0 && day <= 6);
+}
+
+function applySeasonalIcon() {
+  const dir = isHolidaySeason() ? 'icons/holiday' : 'icons';
+  const path = Object.fromEntries(ICON_SIZES.map((s) => [s, `${dir}/icon${s}.png`]));
+  chrome.action.setIcon({ path }).catch((err) =>
+    console.warn('[Screenick] icon update failed:', err && err.message));
+}
+
+applySeasonalIcon();
+
 /* ---------- storage ------------------------------------------------------ */
 
 async function getSettings() {

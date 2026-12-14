@@ -17,8 +17,9 @@
 /* exported SFX_EFFECTS, SFX_RANDOM, SFX_DURATIONS, SFX_KEYS, SFX_FILES, sfxIcon, sfxLabel, sfxCapture, sfxPlayInTab, sfxNextRun */
 
 const SFX_EFFECTS = [
+  { id: 'christmas', tint: '#FFB8B8', label: 'Christmas', blurb: 'Snow, twinkling lights and gifts to pop open. Santa may fly by.', isNew: true },
   { id: 'blackhole', tint: '#C2B3FF', label: 'Black hole', blurb: 'Bends the page around it, then swallows it whole.' },
-  { id: 'snap', tint: '#FFD866', label: 'Snap', blurb: 'One snap, and the page crumbles to dust and blows away.', isNew: true },
+  { id: 'snap', tint: '#FFD866', label: 'Snap', blurb: 'One snap, and the page crumbles to dust and blows away.' },
   { id: 'prisonBars', tint: '#D3D9E2', label: 'Prison bars', blurb: 'Rusted steel slams down and casts shadows on the page.' },
   { id: 'crack', tint: '#B4D3FF', label: 'Screen crack', blurb: 'The glass shatters and bends the page through every crack.' },
   { id: 'glitch', tint: '#F8BDEB', label: 'Glitch', blurb: 'The page itself corrupts: datamosh, tearing, lost blocks.' },
@@ -29,7 +30,8 @@ const SFX_EFFECTS = [
   { id: 'webShooter', tint: '#E4DFFA', label: 'Web shooter', blurb: 'Click anything on the page to web it.' },
   { id: 'underwater', tint: '#A9DEF4', label: 'Underwater', blurb: 'Water rises and the page wobbles under caustics and fish.' },
   { id: 'snowstorm', tint: '#D3EDFF', label: 'Deep freeze', blurb: 'Frost grows over the glass and blurs the page behind it.' },
-  { id: 'thunderstorm', tint: '#D8D2EC', label: 'Thunderstorm', blurb: 'Rain runs down the glass and lightning lights the page.' }
+  { id: 'thunderstorm', tint: '#D8D2EC', label: 'Thunderstorm', blurb: 'Rain runs down the glass and lightning lights the page.' },
+  { id: 'hair', tint: '#F1E3D3', label: 'Stray hair', blurb: 'A hair lands on the screen. Good luck brushing it off.', isNew: true }
 ];
 
 const SFX_RANDOM = {
@@ -53,7 +55,7 @@ const SFX_FILES = [
   'content.js',
   'fx/blackhole.js', 'fx/snap.js', 'fx/prisonBars.js', 'fx/crack.js', 'fx/glitch.js',
   'fx/confetti.js', 'fx/fireworks.js', 'fx/bugs.js', 'fx/webs.js', 'fx/underwater.js',
-  'fx/snowstorm.js', 'fx/thunderstorm.js'
+  'fx/snowstorm.js', 'fx/thunderstorm.js', 'fx/christmas.js', 'fx/hair.js'
 ];
 
 /** An effect's clay icon (icons/fx/<id>.png). Unknown ids get the dice;
