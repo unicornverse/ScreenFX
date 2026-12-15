@@ -23,6 +23,12 @@ body {
 }
 
 .brand { flex: 1; min-width: 0; }
+
+/* Sound switch: the speaker keeps its waves when on and shows a cross when
+   off. The glyph change is the state; aria-checked carries it for AT. */
+.sound-btn[aria-checked="true"] .snd-off,
+.sound-btn[aria-checked="false"] .snd-on { display: none; }
+.sound-btn[aria-checked="false"] { color: var(--label-3); }
 .wordmark { margin: 0; font-size: 22px; font-weight: 800; line-height: 1.1; letter-spacing: -0.045em; }
 .count { margin: 2px 0 0; font-size: 12px; color: var(--label-3); font-variant-numeric: tabular-nums; }
 

@@ -236,6 +236,8 @@
     };
     if (!reduced) { cannon(true); later(() => cannon(false), 110); }
     else { cannon(true); cannon(false); }
+    ctx.sound('popper', { pan: -0.7 });
+    ctx.sound('popper', { pan: 0.7, delay: reduced ? 0 : 110, volume: 0.9 });
 
     /* ---- outro breeze ----------------------------------------------------- */
     const windDir = Math.random() < 0.5 ? 1 : -1;

@@ -9,10 +9,11 @@
  *
  *   christmas.png   wrapped red gift box, gold ribbon and bow
  *   hair.png        a single curly dark hair on a pale rounded screen tile
+ *   ghost.png       a soft white sheet ghost with a scalloped hem
  *
  * Clay softness comes from gradients plus blurred inner shading/highlights
  * clipped to each shape, and a blurred contact shadow under the object.
- * Only these two stickers are generated here; the other icons/fx art is
+ * Only these stickers are generated here; the other icons/fx art is
  * hand-made raster and is left untouched.
  * ========================================================================== */
 import { writeFileSync } from 'node:fs';
@@ -150,7 +151,48 @@ ${clay(screen, 'url(#screen)', { dark: '#ffffff', darkOp: 0.0, light: '#7d8fb0',
 <ellipse cx="44" cy="132" rx="5.6" ry="5" fill="#2a1c15"/>`;
 }
 
-for (const [name, body] of [['christmas', gift()], ['hair', hair()]]) {
+/* ------------------------------------------------------------ sheet ghost */
+function ghost() {
+  /* A soft white sheet ghost, leaning a little, with a scalloped hem and two
+     stubby arms. Cute on purpose: the effect is the scary part. */
+  const body = 'M44 104 C44 58 66 30 98 30 C130 30 152 58 152 104 L152 150 ' +
+    'C147 163 135 166 127 156 C121 148 111 148 105 158 C99 167 87 167 81 158 ' +
+    'C75 148 65 148 59 157 C52 166 42 162 44 148 Z';
+  const armL = '<path d="M47 102 C34 96 22 104 25 114 C28 122 40 120 48 114 Z"/>';
+  const armR = '<path d="M149 98 C162 90 175 96 173 106 C171 115 159 115 150 110 Z"/>';
+  return `
+<defs>
+  <linearGradient id="sheet" x1="0" y1="30" x2="0" y2="166" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f1f3fb"/><stop offset="1" stop-color="#d9def0"/>
+  </linearGradient>
+  <radialGradient id="eye" cx="0" cy="0" r="1" gradientUnits="objectBoundingBox">
+    <stop offset="0" stop-color="#3b3456"/><stop offset="1" stop-color="#231d38"/>
+  </radialGradient>
+</defs>
+<!-- floating shadow: small and soft, it hovers -->
+<ellipse cx="98" cy="181" rx="46" ry="6" fill="#2a2f4a" opacity=".22" filter="url(#b4)"/>
+<g transform="rotate(-6 98 104)">
+  ${clay(armL, 'url(#sheet)', { dark: '#5b6290', darkOp: 0.3, lightOp: 0.8, w: 5 })}
+  ${clay(armR, 'url(#sheet)', { dark: '#5b6290', darkOp: 0.3, lightOp: 0.8, w: 5 })}
+  ${clay(`<path d="${body}"/>`, 'url(#sheet)', { dark: '#4f5788', darkOp: 0.34, lightOp: 0.9, w: 12 })}
+  <!-- eyes and an "oh" mouth -->
+  <ellipse cx="80" cy="88" rx="8.5" ry="12" fill="url(#eye)"/>
+  <ellipse cx="114" cy="88" rx="8.5" ry="12" fill="url(#eye)"/>
+  <ellipse cx="77.5" cy="83" rx="3" ry="3.6" fill="#fff" opacity=".9"/>
+  <ellipse cx="111.5" cy="83" rx="3" ry="3.6" fill="#fff" opacity=".9"/>
+  <ellipse cx="97" cy="117" rx="7" ry="9" fill="#2c2545"/>
+  <ellipse cx="97" cy="121" rx="4" ry="3" fill="#e86f8f" opacity=".7"/>
+  <!-- blush -->
+  <ellipse cx="65" cy="106" rx="9" ry="5" fill="#ff9fb8" opacity=".45" filter="url(#b2)"/>
+  <ellipse cx="129" cy="106" rx="9" ry="5" fill="#ff9fb8" opacity=".45" filter="url(#b2)"/>
+  <!-- gloss on the crown -->
+  <ellipse cx="78" cy="50" rx="16" ry="7" fill="#fff" opacity=".85" filter="url(#b2)" transform="rotate(-24 78 50)"/>
+</g>
+${sparkle(158, 40, 8, '#c9d4ff')}
+${sparkle(32, 54, 5.5, '#ffffff')}`;
+}
+
+for (const [name, body] of [['christmas', gift()], ['hair', hair()], ['ghost', ghost()]]) {
   const png = new Resvg(svg(body), { background: 'rgba(0,0,0,0)' }).render().asPng();
   const file = join(FX, `${name}.png`);
   writeFileSync(file, png);

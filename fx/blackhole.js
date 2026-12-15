@@ -355,6 +355,8 @@ void main() {
       return { rs, e2, disk, hawk, flash, hot };
     };
 
+    ctx.sound('blackhole', { duration: total, rise: T1, collapse: tFlash });
+
     const gfx = gl(stage, FRAG, { snapshot: ctx.snapshot });
     if (!gfx) return fallback2d(stage, css, ctx, { W, H, cx, cy, R0, EMAX, SWIRL, total, state, T1, tFlash });
 

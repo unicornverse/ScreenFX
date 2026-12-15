@@ -17,6 +17,7 @@ const live = document.getElementById('live');
 const nextRun = document.getElementById('nextRun');
 const heroSub = document.getElementById('heroSub');
 const sub = document.getElementById('sub');
+const soundBtn = document.getElementById('sound');
 
 let duration = DEFAULT_MS;
 let pool = null;          // null = every effect
@@ -135,6 +136,21 @@ seg.addEventListener('keydown', (e) => {
   next.focus();
 });
 
+/* ---------- sound --------------------------------------------------------- */
+
+/** Effects play sound unless this is off (settings.sound; missing = on). */
+function setSound(on, { persist = true, announce = false } = {}) {
+  soundBtn.setAttribute('aria-checked', String(on));
+  soundBtn.title = on ? 'Sound on (M)' : 'Sound off (M)';
+  if (announce) live.textContent = on ? 'Sound on' : 'Sound off';
+  if (persist) save({ sound: on });
+}
+
+const toggleSound = () =>
+  setSound(soundBtn.getAttribute('aria-checked') !== 'true', { announce: true });
+
+soundBtn.addEventListener('click', toggleSound);
+
 /* ---------- storage ------------------------------------------------------- */
 
 async function save(patch) {
@@ -158,6 +174,8 @@ async function restore() {
   if (settings.theme && settings.theme !== 'auto') {
     document.documentElement.dataset.theme = settings.theme;
   }
+  setSound(settings.sound !== false, { persist: false });
+
   const known = SFX_DURATIONS.some((d) => d.ms === settings.duration);
   setDuration(known ? settings.duration : DEFAULT_MS, { persist: false, animate: false });
 
@@ -276,6 +294,12 @@ async function openSettings() {
 
 document.addEventListener('keydown', (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+  if (e.key === 'm' || e.key === 'M') {
+    e.preventDefault();
+    toggleSound();
+    return;
+  }
 
   if (e.key === 'r' || e.key === 'R') {
     e.preventDefault();

@@ -317,6 +317,14 @@ void main() {
       };
     });
 
+    /* ---- sound: the rain bed, and each strike's thunder, landing with the
+       rumble shake (same delay as rumbleAt below: further = later) ---------- */
+    ctx.sound('rain', { duration: total, fadeIn: f.intro * 0.8, fadeOut: f.outro });
+    for (const st of plan) {
+      ctx.sound('thunder', { delay: st.at + st.leaderMs + 380 + st.dist * 1300, distance: st.dist, intensity: st.I,
+        pan: rand(-0.5, 0.5) });
+    }
+
     /* ---- rain in the air --------------------------------------------------- */
     const N = Math.round(clamp((W * H) / 4200, 150, 420) * (red ? 0.4 : 1));
     const vs = H / 900;

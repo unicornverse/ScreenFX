@@ -366,6 +366,7 @@
     const thawMs = clamp(total * 0.2, 750, 3600);
     const THAW = total - thawMs;
     const FADE = Math.min(500, thawMs * 0.4);
+    ctx.sound('wind', { duration: total, fadeIn: Math.min(1800, total * 0.3), fadeOut: thawMs });
     const snap = ctx.snapshot;
     if (snap) lockScroll();                    // the glass shows the snapshot: keep it registered
 

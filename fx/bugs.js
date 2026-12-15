@@ -243,6 +243,7 @@
     const f = ctx.fit(1400, 1300, 300);
     const OUT_AT = f.intro + f.hold, OUT = f.outro;
     const { g, dpr } = canvasLayer(stage);
+    ctx.sound('skitter', { duration: total, fadeIn: f.intro, fadeOut: OUT, density: reduced ? 0.5 : 1 });
     const SH = shadowSprite();
     const dark = pageLuminance() < 0.5;
     // Light from the upper left: shadows fall down and to the right.
@@ -511,6 +512,7 @@
     }, { capture: true });
 
     function squash(b, px, py) {
+      ctx.sound('squish', { pan: clamp((px / W) * 2 - 1, -1, 1) * 0.6 });
       b.dead = true;
       b.deadAt = tNow;
       b.v = 0;

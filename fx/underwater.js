@@ -305,6 +305,7 @@ void main() {
     const total = f.intro + f.hold + f.outro;
     const T1 = f.intro, T2 = f.intro + f.hold;
     const AMP = RM ? 0.45 : 1;
+    ctx.sound('underwater', { duration: total, fadeIn: f.intro, fadeOut: f.outro });
     const LOW = H + 24;                 // line + meniscus fully below the screen
     const HIGH = -(BAND + 34);          // the mirror band fully above it
     const PXM = H / ZONE;               // px per metre of depth (shared with the shader)

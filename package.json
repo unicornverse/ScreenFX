@@ -1,7 +1,7 @@
 {
   "name": "screenick",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Screenick Chrome extension. Dev tooling only; the extension itself has no runtime dependencies.",
   "scripts": {
     "icons": "node tools/make-icons.mjs",
@@ -9,7 +9,7 @@
     "icons:fx": "node tools/make-fx-stickers.mjs",
     "store": "node tools/store/build.mjs",
     "store:capture": "node tools/store/capture.mjs",
-    "store:xmas": "node tools/store/build.mjs xmas",
+    "store:xmas": "python tools/store/compose-xmas.py",
     "pack": "powershell -NoProfile -File tools/pack.ps1"
   },
   "devDependencies": {

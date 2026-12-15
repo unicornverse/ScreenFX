@@ -750,6 +750,7 @@
         ax = clamp(ax, FIG * 0.5, W - FIG * 0.5);
       }
       sim.shoot = { A: { x: ax, y: anchorY(ax) }, t: 0 };
+      ctx.sound('web-shot', { pan: clamp((ax / W) * 2 - 1, -1, 1) * 0.7, volume: rand(0.6, 0.85) });
     };
     const step = (t) => {
       const s = sim;
@@ -1182,6 +1183,7 @@ ${R} .sfx-webs{animation:sfx-fade-out ${FADE}ms cubic-bezier(0.22,1,0.36,1) ${to
     const shoot = (tx, ty) => {
       const len0 = Math.hypot(tx - palm.x, ty - palm.y);
       if (len0 < 26) return;
+      ctx.sound('web-shot', { pan: clamp((tx / W) * 2 - 1, -1, 1) * 0.6 });
       const sp = makeHit(tx, ty, surfaceAt(tx, ty));
       recoil = 1;
       // flight time grows with distance: the glob leaves at ~4000 px/s and drags

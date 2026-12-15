@@ -498,6 +498,12 @@ void main() {
       imp.idx = 0;
     });
 
+    // sound: the knock and the crack racing out, for each hit
+    impacts.forEach((imp, n) => {
+      ctx.sound('crack', { delay: imp.at, spread: imp.T, size: n ? 0.65 : 1,
+        pan: clamp((imp.ox / W) * 2 - 1, -1, 1) * 0.6 });
+    });
+
     const wrap = div('sfx-crk');
     css(`${R} .sfx-crk{position:absolute;inset:0;}
 @keyframes sfx-crk-j1{0%{transform:translate3d(0,0,0)}12%{transform:translate3d(-3px,2px,0)}30%{transform:translate3d(2.2px,-1.6px,0)}52%{transform:translate3d(-1.2px,.8px,0)}76%{transform:translate3d(.5px,-.3px,0)}100%{transform:translate3d(0,0,0)}}

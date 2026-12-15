@@ -470,7 +470,11 @@ ${R} .sfx-fw-l{mix-blend-mode:screen;}
     launches.sort((a, b) => a.at - b.at);
     let li = 0;
 
+    const panAt = (x) => clamp((x / W) * 2 - 1, -1, 1) * 0.75;
+    const CRACKLY = { kamuro: 1, brocade: 0.8, willow: 0.5, chrys: 0.2 };
     const launch = (L) => {
+      // sound: the mortar and the climb, timed to end on the break
+      ctx.sound('firework-launch', { duration: L.T * 1000, pan: panAt(L.x), volume: rand(0.7, 1) });
       const vx = rand(-0.03, 0.03) * W;
       shells.push({ x: L.x - vx * L.T, y: H + 6, vx, vy: -GR * L.T, age: 0, T: L.T * 1000, kind: L.kind, big: L.big,
         trunk: KIND_NAMES[L.kind] === 'palm' });
@@ -577,7 +581,13 @@ ${R} .sfx-fw-l{mix-blend-mode:screen;}
             Math.min(lifeCap, sh.trunk ? rand(450, 800) : rand(220, 450)), 4, GOLD, sh.trunk ? 1 : 0);
           if (k < 0) break;
         }
-        if (sh.age >= sh.T) { burst(sh.kind, sh.x, sh.y, sh.vx * 0.5, sh.vy * 0.5, sh.big); shells.splice(i, 1); }
+        if (sh.age >= sh.T) {
+          burst(sh.kind, sh.x, sh.y, sh.vx * 0.5, sh.vy * 0.5, sh.big);
+          const name = KIND_NAMES[sh.kind];
+          ctx.sound('firework-boom', { pan: panAt(sh.x), size: sh.big,
+            crackle: Math.random() < (CRACKLY[name] || 0.1), distance: rand(0.1, 0.6) });
+          shells.splice(i, 1);
+        }
       }
 
       for (let b = 0; b < MAXB; b++) { B_SUM[b] = 0; B_LX[b] = 0; B_LY[b] = 0; B_ALIVE[b] = 0; }

@@ -1,10 +1,11 @@
 /* ============================================================================
  * Screenick — service worker
  * ----------------------------------------------------------------------------
- * Owns three things the popup cannot:
+ * Owns four things the popup cannot:
  *   1. scheduled effects (chrome.alarms)
  *   2. the keyboard shortcut (a real user gesture, so activeTab applies)
  *   3. telling the popup when the next scheduled effect fires
+ *   4. effect sound, played in an offscreen document it creates on demand
  *
  * Service workers are ephemeral — they are torn down after ~30s idle. So:
  *   - every listener is registered synchronously at the top level, or Chrome
@@ -25,7 +26,8 @@ const DEFAULT_SETTINGS = {
   duration: 6000,     // ms an effect stays on screen
   theme: 'auto',      // auto | dark | light
   lastEffect: null,
-  randomPool: null    // ids Surprise me may pick; null = all
+  randomPool: null,   // ids Surprise me may pick; null = all
+  sound: true         // effects play sound (content.js reads this; missing = on)
 };
 
 /* Effects that have been retired, and what a schedule pointing at one plays
@@ -215,6 +217,13 @@ async function handleCommand(command) {
 function handleMessage(message, sender, sendResponse) {
   // Tab access for schedules is requested and dropped by the settings page
   // itself, on the click (chrome.permissions is available there).
+  // Effect sound, from the runtime in a tab. Fire and forget: the reply
+  // channel closes at once and the effect never waits on audio.
+  if (message && message.type === 'SFX_SOUND') {
+    if (sender.tab && sender.tab.id != null) routeSound({ ...message, tab: sender.tab.id });
+    return false;
+  }
+
   if (message && message.type === 'NEXT_RUN') {
     (async () => {
       const schedules = await getSchedules();
@@ -229,4 +238,73 @@ function handleMessage(message, sender, sendResponse) {
   }
 
   return false;   // nothing async pending, let the channel close
+}
+
+/* ---------- sound ------------------------------------------------------- *
+ * Effects run in the page, and a page may not start audio until someone has
+ * clicked it, which an effect fired from the popup or a schedule never gets.
+ * So sound plays in an offscreen document (offscreen.html) that this worker
+ * creates on demand. The runtime sends SFX_SOUND; we make sure the document
+ * exists and pass the message on, tagged with the tab it came from.
+ *
+ * Requests go through one queue, so a stopAll sent before an effect's first
+ * sound is handled before it, and two sounds arriving together cannot both
+ * try to create the document. Chrome closes an AUDIO_PLAYBACK document after
+ * ~30 s of silence; the next sound simply makes a new one.                 */
+
+const OFFSCREEN_URL = 'offscreen.html';
+let soundQueue = Promise.resolve();
+let creatingOffscreen = null;
+
+function routeSound(msg) {
+  soundQueue = soundQueue
+    .then(() => forwardSound(msg))
+    .catch((err) => console.warn('[Screenick] sound skipped:', err && err.message));
+}
+
+async function hasOffscreen() {
+  const url = chrome.runtime.getURL(OFFSCREEN_URL);
+  if (chrome.runtime.getContexts) {
+    const found = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [url] });
+    return found.length > 0;
+  }
+  const all = await self.clients.matchAll();           // before Chrome 116
+  return all.some((c) => c.url === url);
+}
+
+async function ensureOffscreen() {
+  if (await hasOffscreen()) return;
+  if (!creatingOffscreen) {
+    creatingOffscreen = chrome.offscreen.createDocument({
+      url: OFFSCREEN_URL,
+      reasons: ['AUDIO_PLAYBACK'],
+      justification: 'Plays the sound effects that go with Screenick’s visual effects.'
+    }).catch((err) => {
+      // lost a race with another creator: the document exists, which is the goal
+      if (!/single offscreen|already/i.test(String(err && err.message))) throw err;
+    }).finally(() => { creatingOffscreen = null; });
+  }
+  await creatingOffscreen;
+}
+
+async function forwardSound(msg) {
+  const { type, ...rest } = msg;   // eslint-disable-line no-unused-vars
+  const stopping = rest.op === 'stop' || rest.op === 'stopAll';
+  if (stopping) {
+    if (!(await hasOffscreen())) return;                  // nothing playing, nothing to stop
+  } else {
+    if (!chrome.offscreen) return;                        // browser without the API: silent
+    await ensureOffscreen();
+  }
+  // The document can exist a moment before its script has registered the
+  // listener; retry briefly instead of dropping the first sound.
+  for (let tries = 0; ; tries++) {
+    try {
+      await chrome.runtime.sendMessage({ ...rest, target: 'sfx-offscreen' });
+      return;
+    } catch (err) {
+      if (tries >= 4 || !/Receiving end|establish connection/i.test(String(err && err.message))) throw err;
+      await new Promise((r) => setTimeout(r, 30 + tries * 30));
+    }
+  }
 }

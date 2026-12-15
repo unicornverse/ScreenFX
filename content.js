@@ -20,9 +20,19 @@
  * Effect contract
  *   stage — an empty, full-viewport, pointer-events:none div you own entirely
  *   css   — css(text) appends scoped CSS; it is thrown away with the overlay
- *   ctx   — { duration, reduced, snapshot, hold(intro, outro, min), fit(intro, outro, min) }
+ *   ctx   — { duration, reduced, snapshot, hold(intro, outro, min), fit(intro, outro, min), sound(name, opts) }
  *           snapshot is the visible tab as an image (device px) or null —
  *           every effect must still work without it.
+ *
+ *           sound(name, opts?) plays one of the synthesised sounds in
+ *           sounds.js and returns a handle with stop(fadeMs?). opts (all
+ *           optional, times in ms): { volume, delay, duration, pan } plus
+ *           whatever that sound reads. Fire and forget: it never throws and
+ *           never waits, and it is silent when the user has turned sound off
+ *           or messaging fails, so an effect must not depend on it. Every
+ *           sound stops when the overlay is torn down (end, Esc, dismiss).
+ *           Schedule sounds up front with `delay` where the timing is known;
+ *           that lands closer to the frame than calling from a later().
  *
  *           `duration` is how long the user asked the effect to stay on screen.
  *           Do NOT stretch the whole animation to fill it — a slam is a slam at
@@ -50,7 +60,7 @@
      open tab would otherwise win forever: re-injecting is a no-op, so any
      newly added effect silently does nothing until that tab is reloaded. The
      version check turns "reload every tab" into "the newest build wins". */
-  const RUNTIME = 7;
+  const RUNTIME = 9;
   const prev = window.__screenick;
   if (prev) {
     if (prev.version === RUNTIME) return;      // same build, nothing to do
@@ -91,6 +101,77 @@
     return n;
   };
   const div = (cls, cssText) => el('div', cls, cssText);
+
+  /* ---------- sound --------------------------------------------------------- *
+   * The page cannot play audio on its own (autoplay needs a click on the
+   * page, which a popup or scheduled effect never gets), so sounds are
+   * requests: runtime -> service worker -> offscreen document (offscreen.js),
+   * which synthesises them (sounds.js). Each request carries this page load's
+   * id and a sequence number, so a stop reaches exactly the sounds sent
+   * before it.                                                               */
+  const PAGE = Math.random().toString(36).slice(2, 10);
+  const canMessage = () => typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
+  let soundSeq = 0;
+  let soundsOut = false;            // something was requested since the last stopAll
+  const SILENT = Object.freeze({ stop() {} });
+
+  const sendSound = (msg) => {
+    if (!canMessage()) return;
+    try {
+      const p = chrome.runtime.sendMessage({ type: 'SFX_SOUND', page: PAGE, ...msg });
+      if (p && p.catch) p.catch(() => { /* no listener or worker asleep: silence is fine */ });
+    } catch (err) { /* extension reloaded under us: stay silent */ }
+  };
+
+  /** fade in ms. */
+  const stopSounds = (fade = 80) => {
+    if (!soundsOut) return;
+    soundsOut = false;
+    sendSound({ op: 'stopAll', upTo: soundSeq, fade: fade / 1000 });
+  };
+
+  /** The popup's Sound switch (settings.sound). Missing means on. */
+  async function soundEnabled() {
+    if (!canMessage() || !chrome.storage || !chrome.storage.sync) return false;
+    try {
+      const { settings } = await chrome.storage.sync.get('settings');
+      return !(settings && settings.sound === false);
+    } catch (err) {
+      return true;
+    }
+  }
+
+  /** Only plain values cross the message boundary. */
+  const soundOpts = (o) => {
+    const out = {};
+    if (o && typeof o === 'object') {
+      for (const k of Object.keys(o)) {
+        const v = o[k];
+        if (typeof v === 'number' ? Number.isFinite(v) : typeof v === 'boolean' || typeof v === 'string') out[k] = v;
+      }
+    }
+    return out;
+  };
+
+  /** ctx.sound for one overlay: dead once that overlay is gone. */
+  const soundFor = (on, mine) => (name, opts) => {
+    if (!on || mine !== session || typeof name !== 'string') return SILENT;
+    const id = ++soundSeq;
+    soundsOut = true;
+    sendSound({ op: 'play', id, name, opts: soundOpts(opts), sentAt: Date.now() });
+    let stopped = false;
+    return {
+      stop(fade = 80) {
+        if (stopped || mine !== session) return;
+        stopped = true;
+        sendSound({ op: 'stop', id, fade: (Number(fade) || 80) / 1000 });
+      }
+    };
+  };
+
+  // Navigating away mid-effect never reaches destroy(); the sound must not
+  // play on over the next page.
+  window.addEventListener('pagehide', () => stopSounds(40));
 
   /* ---------- overlay lifecycle ------------------------------------------- */
   let timers = [];
@@ -151,8 +232,11 @@
     requestAnimationFrame(tick);
   };
 
-  function destroy() {
+  /* natural === true when the effect ran its course: sounds get a slightly
+     longer fade. Esc, the dismiss button and a new effect cut them fast. */
+  function destroy(natural) {
     session++;
+    stopSounds(natural === true ? 350 : 80);
     timers.forEach(clearTimeout);
     timers = [];
     cleanups.forEach((fn) => { try { fn(); } catch (err) { /* page already gone */ } });
@@ -489,7 +573,12 @@ vec4 voronoi(vec2 p) { vec2 n = floor(p), f = fract(p), mg, mr; float md = 8.0;
 
     const duration = clamp(Number(opts && opts.duration) || DEFAULT_MS, MIN_MS, MAX_MS);
     destroy();
+    const soundP = soundEnabled().then((on) => {
+      if (on) sendSound({ op: 'warm' });             // build the player while we decode
+      return on;
+    });
     const snapshot = await decodeSnapshot(opts && opts.snapshot);
+    const soundOn = await soundP;
 
     /* Timing contract: intro and outro play at their natural speed and the
        hold absorbs the rest, so the total lands exactly on `duration`. When
@@ -510,10 +599,12 @@ vec4 voronoi(vec2 p) { vec2 n = floor(p), f = fract(p), mg, mr; float md = 8.0;
       reduced: prefersReduced(),
       snapshot,                                // HTMLImageElement at device px, or null
       fit,
-      hold: (intro, outro, min = 300) => fit(intro, outro, min).hold
+      hold: (intro, outro, min = 300) => fit(intro, outro, min).hold,
+      sound: () => SILENT
     };
 
     const { stage, css, startRing } = mount();
+    ctx.sound = soundFor(soundOn, session);          // after mount(): it bumps the session
     let ms;
     try {
       ms = fx(stage, css, ctx) || duration;
@@ -524,7 +615,7 @@ vec4 voronoi(vec2 p) { vec2 n = floor(p), f = fract(p), mg, mr; float md = 8.0;
     }
 
     startRing(ms);
-    later(destroy, ms + 120);                        // the plan
+    later(() => destroy(true), ms + 120);            // the plan
     later(destroy, Math.max(ms, duration) + 2500);   // the backstop
     onKey = (e) => { if (e.key === 'Escape') destroy(); };
     window.addEventListener('keydown', onKey, true);

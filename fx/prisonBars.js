@@ -413,6 +413,9 @@ void main() {
 
     if (!shakeOK) { /* the stage itself rattles instead */ }
 
+    // sound: the winch hauling it back up
+    ctx.sound('gate-lift', { delay: LIFT_AT, duration: LIFT });
+
     /* ---- loop ---------------------------------------------------------------- */
     let lastDrawn = '';
     loop((dt, t) => {
@@ -428,6 +431,8 @@ void main() {
         if (st.n > impacts) {
           for (let b = impacts + 1; b <= st.n; b++) {
             const v = BOUNCES[b - 1];
+            // sound: the full slam, then each bounce by its share of the speed
+            ctx.sound(b === 1 ? 'gate-slam' : 'gate-clank', { energy: b === 1 ? 1 : clamp(v / BOUNCES[0], 0.05, 0.6) });
             if (b === 1) {
               impactV = v; lastImpact = t;
               puff(1);

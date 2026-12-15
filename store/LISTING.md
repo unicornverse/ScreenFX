@@ -10,8 +10,8 @@ Images for every slot are in this folder (see "Graphic assets" at the bottom).
 | Field | Value | Limit |
 |---|---|---|
 | Name | `Screenick` | — |
-| Summary (manifest `description`) | `Click when bored. Fifteen full-screen visual pranks for whatever tab you are on, on demand or on a timer.` | 132 chars (this is 105) |
-| Version | `2.0.2` | must go up on every upload |
+| Summary (manifest `description`) | `Click when bored. Sixteen full-screen visual pranks for whatever tab you are on, on demand or on a timer.` | 132 chars (this is 105) |
+| Version | `2.1.1` | must go up on every upload |
 
 ---
 
@@ -30,7 +30,7 @@ Images for every slot are in this folder (see "Graphic assets" at the bottom).
 ```
 Screenick turns whatever tab you're on into a two-second prank. Click the toolbar icon, pick an effect, and a full-screen animation plays over the real page, then cleans itself up. Nothing on the page is changed.
 
-FIFTEEN EFFECTS
+SIXTEEN EFFECTS
 • Christmas: snow, twinkling lights and gifts to pop open. Santa may fly by.
 • Black hole: bends the page around it, then swallows it whole.
 • Snap: one snap, and the page crumbles to dust and blows away.
@@ -46,8 +46,12 @@ FIFTEEN EFFECTS
 • Deep freeze: frost grows over the glass and blurs the page behind it.
 • Thunderstorm: rain runs down the glass and lightning lights the page.
 • Stray hair: a hair lands on the screen. Good luck brushing it off.
+• Ghost: something is watching. Then it isn't. (A sudden, loud jumpscare.)
 
 Or hit Surprise me for a random one.
+
+WITH SOUND
+Most effects come with sound, from cracking glass to rolling thunder. One click on the speaker button, or the M key, mutes them.
 
 YOU CHOOSE HOW LONG
 Effects last 3, 6, 12 or 30 seconds. Each one plays its intro at full speed, holds, and finishes exactly on time. A countdown ring on the close button shows what's left, and Esc ends any effect early.
@@ -69,7 +73,7 @@ Respects reduced motion (no camera shake, softer glitch, fewer particles, no lig
 Screenick can't run on Chrome's own pages (chrome://, the Chrome Web Store, other extensions, the built-in PDF viewer). The popup tells you when that's the case.
 ```
 
-> About 2,650 characters. The dashboard allows far more; no keyword is repeated more than five times.
+> About 3,000 characters. The dashboard allows far more; no keyword is repeated more than five times.
 
 ### Graphic assets
 
@@ -86,22 +90,22 @@ Screenick can't run on Chrome's own pages (chrome://, the Chrome Web Store, othe
 
 ### Christmas edition images (`store/xmas/`)
 
-A seasonal set in the same slots and sizes, Christmas and New Year, each with its own scene. The regular images above stay as they are, so you can swap back.
+A seasonal Christmas set. The scenes and headlines are ChatGPT art (`tools/store/art/chatgpt/`); everything that shows the product is composited in from the real effect captures, sticker icons and `effects.js`. Rebuild with `npm run store:xmas` (Python with Pillow and NumPy). The regular images above stay as they are, so you can swap back.
 
 | Slot | File | Scene |
 |---|---|---|
-| Screenshot 1 | `xmas/screenshot-1-christmas.png` | Red velvet studio, Santa's glove lowering the page with the Christmas effect |
-| Screenshot 2 | `xmas/screenshot-2-stray-hair.png` | Flat lay on snow, "Still there?" |
-| Screenshot 3 | `xmas/screenshot-3-lineup.png` | Knitted jumper, all 15 effects as sewn-on patches |
-| Screenshot 4 | `xmas/screenshot-4-new-year.png` | Midnight and gold, 2027, Fireworks and Confetti |
-| Screenshot 5 | `xmas/screenshot-5-schedules.png` | Snow globe on a table, schedules for Christmas morning and New Year's Eve |
+| Screenshot 1 | `xmas/screenshot-1-christmas.png` | A giant page in the snow with the Christmas effect on it, "Christmas crashes any tab." |
+| Screenshot 2 | `xmas/screenshot-2-black-hole-and-snap.png` | Black hole and Snap side by side at night, "Swallow it. Or snap it." |
+| Screenshot 3 | `xmas/screenshot-3-ghost.png` | The ghost bursting out of a friend's laptop, "Silent night? Scare your friends." |
+| Screenshot 4 | `xmas/screenshot-4-16-pranks.png` | Santa-hat mascot on red, all 16 effects |
+| Screenshot 5 | `xmas/screenshot-5-schedules.png` | Christmas morning, three booked schedules |
 | Small promo tile (440×280) | `xmas/promo-small-440x280.png` | Emerald, the logo hanging from a candy cane |
-| Marquee promo tile (1400×560) | `xmas/promo-marquee-1400x560.png` | Snowy miniature stage in the mist |
+| Marquee promo tile (1400×560) | `xmas/promo-marquee-1400x560.png` | Mascot in the snow at dusk, "Prank the holidays." |
 
 - **Swap in** around 1 December. Store image changes go through review, so upload them a few days early.
 - **Swap out** in early January (after 6 January at the latest), back to the regular images above.
-- Rebuild with `npm run store:xmas` (templates `tools/store/templates/xmas-*.html`, shared art in `xmas.css`, `xmas.js` and `xmas-scene.js`). The logo is `icons/holiday/logo-512.png`. The effect frames come from `npm run store:capture christmas christmasPop hair`.
-- The big type uses the Windows fonts Bahnschrift and Vivaldi (falling back to Kunstler Script or Segoe Script). Render on Windows so the images match.
+- The effect frames are `tools/store/art/fx/{christmas,blackhole,snap}-2x.png`: the same captures as `tools/store/capture.mjs` takes, at `dpr: 2`. `sfx-xmas-night.png` (backdrop) and `sfx-xmas-mascot.png` (cutout) were made from the marquee art `sfx-xmas-banner.png`.
+- Schedules have no date picker, so the schedule card must not show calendar dates.
 
 ### Additional fields
 
@@ -135,12 +139,17 @@ Used to inject the extension's own bundled effect code (content.js and the fx/ m
 
 **storage**
 ```
-Saves the user's preferences in chrome.storage.sync: effect duration, appearance, which effects are included in Surprise me, the last effect played, and the user's schedules. Nothing else is stored.
+Saves the user's preferences in chrome.storage.sync: effect duration, sound on or off, appearance, which effects are included in Surprise me, the last effect played, and the user's schedules. Nothing else is stored.
 ```
 
 **alarms**
 ```
 Schedules are implemented with chrome.alarms, one alarm per schedule the user creates, so the chosen effect plays at the time and on the days the user picked.
+```
+
+**offscreen**
+```
+Used to play the sound effects that go with the visual effects. An effect started from the popup or a schedule gets no click inside the page, so audio there would be blocked; an offscreen document (reason AUDIO_PLAYBACK) plays it instead. All sounds are synthesised in the extension's own code. Nothing is recorded and no audio is downloaded.
 ```
 
 **Host permission (optional_host_permissions: <all_urls>)**
@@ -193,8 +202,12 @@ No account or login is needed.
 
 ## Before you hit submit
 
-- [x] Upload package built: `screenick-2.0.2.zip` (49 runtime files, `manifest.json` at the root, forward-slash paths). Rebuild with `npm run pack`; it reads the version from `manifest.json`.
-- [x] Store images regenerated for 2.0.2 (new playful style, 13 effects, current popup). Effect frames are real captures of each effect on a demo page (`npm run store:capture`); then `npm run store` composes the images from `tools/store/templates`. ChatGPT-made promo art is in `tools/store/art`.
+- [x] Upload package built: `screenick-2.1.1.zip` (69 runtime files, `manifest.json` at the root, forward-slash paths). Rebuild with `npm run pack`; it reads the version from `manifest.json`.
+- [x] Christmas store images made for 2.1 (`store/xmas/`, all 16 effects). Upload these now.
+- [ ] Regular store images still date from 2.0.2 (13 effects). Redo them before swapping back in January: `npm run store:capture`, then `npm run store`.
+- [ ] Fill in the new **offscreen** justification on the Privacy tab, and republish the updated `PRIVACY.md`.
+- [ ] **Snap** shows a gauntlet with coloured stones that closely resembles Marvel's Infinity Gauntlet (`icons/fx/snap-frame-*.webp`). Replace it with an original hand to avoid a takedown.
+- [ ] Listen to the sounds once on real speakers.
 - [ ] Unzip it, load the folder unpacked at `chrome://extensions` once, and play a couple of effects.
 - [x] **Web slinger** redesigned as an original masked hero (graphite suit, teal visor, orange gloves and boots, chevron chest mark; no spider motif) with a new icon. The same hero appears in Web shooter. Re-check the store images before submitting.
 - [ ] One-time developer registration fee paid, publisher name and contact email verified.

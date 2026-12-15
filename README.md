@@ -1,6 +1,6 @@
 # Screenick
 
-A "click when bored" Chrome extension. Hit the toolbar icon, pick one of fifteen effects, and
+A "click when bored" Chrome extension. Hit the toolbar icon, pick one of sixteen effects, and
 a full-screen animation plays over whatever tab you're on, then cleans itself up. You
 choose how long it lasts, and you can book one in advance so it ambushes you at 4pm on a
 Tuesday.
@@ -25,25 +25,46 @@ popup says so under the grid instead of failing silently.
 
 | Key | Effect | What happens to the real page |
 |-----|--------|-------------------------------|
-| 1 | Black hole | Schwarzschild lensing of the page (Einstein ring, shadow), a Doppler-beamed accretion disk, then a sink-vortex that spaghettifies and swallows the page before it evaporates |
-| 2 | Snap | A golden glove rises and snaps its fingers. The page is cut into ~180k cells that crumble along a noisy front, char to ash, and blow away as GPU particles with wind drag, buoyancy and turbulence. Then the dust blows back in and the page reassembles |
-| 3 | Prison bars | Rusted, brushed-steel bars (Fresnel metal shading) drop under gravity and bounce. They cast shadows and ambient occlusion onto the page and reflect it in their rims |
-| 4 | Screen crack | The fracture is rasterised once, then the page is refracted across each crack with chromatic dispersion and glints. LCD ink, driver lines and mura sit underneath |
-| 5 | Glitch | The page snapshot is re-encoded like a failing video decoder: 8×8 DCT block quantisation, datamosh along motion vectors, chroma bleed, sync tearing, a vertical roll |
-| 6 | Confetti | Andersen–Pesavento–Wang falling-plate aerodynamics (flutter and tumble). Paper lands and piles on the top edges of the page's own elements, then a gust clears it |
-| 7 | Fireworks | The page is relit for night. Each burst is a point light that illuminates the page; stars follow drag ballistics |
-| 8 | Bug invasion | Ladybirds, beetles and ants walk with a real tripod gait and follow the page's element edges. Ants follow a pheromone trail; bugs flee the pointer and squash on click |
-| 9 | Web slinger | An original masked hero swings across the page without ever stopping: lines fixed under the page's own header bar, mid-air catches, flips and dives, turns at the edges, then swings off screen |
-| 0 | Web shooter | Click anything on the page: a glob of web fluid bursts into a splat on that element, wraps its corners, then the cord is cut at the wrist and dangles |
-| - | Underwater | Snell refraction through dispersive waves, caustics, Beer–Lambert (Jerlov) absorption, a rising waterline with a meniscus, and lensing bubbles. Fish swim inside the water and catch the caustics; your pointer stirs ripples and scatters them. The water drains by Torricelli's law |
-| = | Deep freeze | Dendritic frost grows over the glass and refracts and scatters the page, so it reads on white and black alike. Snow settles on elements; wipe it with the pointer; the thaw leaves drips |
+| 1 | Christmas | Dusk falls, a string of lights drops in along the top, snow falls and settles, and presents pile up in the bottom corners. Click one and something pops out. Santa may fly past |
+| 2 | Black hole | Schwarzschild lensing of the page (Einstein ring, shadow), a Doppler-beamed accretion disk, then a sink-vortex that spaghettifies and swallows the page before it evaporates |
+| 3 | Snap | A golden glove rises and snaps its fingers. The page is cut into ~180k cells that crumble along a noisy front, char to ash, and blow away as GPU particles with wind drag, buoyancy and turbulence. Then the dust blows back in and the page reassembles |
+| 4 | Prison bars | Rusted, brushed-steel bars (Fresnel metal shading) drop under gravity and bounce. They cast shadows and ambient occlusion onto the page and reflect it in their rims |
+| 5 | Screen crack | The fracture is rasterised once, then the page is refracted across each crack with chromatic dispersion and glints. LCD ink, driver lines and mura sit underneath |
+| 6 | Glitch | The page snapshot is re-encoded like a failing video decoder: 8×8 DCT block quantisation, datamosh along motion vectors, chroma bleed, sync tearing, a vertical roll |
+| 7 | Confetti | Andersen–Pesavento–Wang falling-plate aerodynamics (flutter and tumble). Paper lands and piles on the top edges of the page's own elements, then a gust clears it |
+| 8 | Fireworks | The page is relit for night. Each burst is a point light that illuminates the page; stars follow drag ballistics |
+| 9 | Bug invasion | Ladybirds, beetles and ants walk with a real tripod gait and follow the page's element edges. Ants follow a pheromone trail; bugs flee the pointer and squash on click |
+| 0 | Web slinger | An original masked hero swings across the page without ever stopping: lines fixed under the page's own header bar, mid-air catches, flips and dives, turns at the edges, then swings off screen |
+| - | Web shooter | Click anything on the page: a glob of web fluid bursts into a splat on that element, wraps its corners, then the cord is cut at the wrist and dangles |
+| = | Underwater | Snell refraction through dispersive waves, caustics, Beer–Lambert (Jerlov) absorption, a rising waterline with a meniscus, and lensing bubbles. Fish swim inside the water and catch the caustics; your pointer stirs ripples and scatters them. The water drains by Torricelli's law |
+| – | Deep freeze | Dendritic frost grows over the glass and refracts and scatters the page, so it reads on white and black alike. Snow settles on elements; wipe it with the pointer; the thaw leaves drips |
 | – | Thunderstorm | Raindrops on the glass act as lenses onto the page under an overcast relight. Stepped-leader lightning lights up the actual page |
+| – | Stray hair | One short hair (now and then two) lies flat on the glass. It ignores the pointer completely, so it reads as a real hair on the screen |
+| – | Ghost | A sudden jumpscare with no warning. The page stays completely normal for a short random wait, then most runs cut to her running down a dark corridor in stutter-steps and lunging at the lens, and the rest cut straight to her face. Then black, and the page is back |
+
+Keys work while the popup is open. Effects past the twelfth have no key.
 
 **Surprise me** (or **R** in the popup, or the keyboard shortcut) plays a random effect.
 The settings page lets you switch effects out of that mix and preview any of them.
 
 Every overlay has a dismiss button in the top-right whose ring counts the remaining time
 down, and **Esc** ends an effect early.
+
+## Sound
+
+Most effects have sound, on by default. The speaker button in the popup (or **M**) turns it
+off, and the choice is saved in `chrome.storage.sync`.
+
+There are no audio files. `sounds.js` synthesises every sound with Web Audio, with fresh
+random variation on each play. An `AudioContext` inside the page would stay suspended until
+the page is clicked, so sound plays in an offscreen document instead: an effect calls
+`ctx.sound(name, opts)`, the runtime messages `background.js`, and that creates
+`offscreen.html` on demand and forwards the request. Sounds stop when the overlay does.
+
+## Holiday icon
+
+From 1 December to 6 January the toolbar icon wears a Santa hat (`icons/holiday/`).
+`background.js` picks the icon each time the service worker starts.
 
 ## Time on screen
 
@@ -63,11 +84,11 @@ well under full white, at most twice per strike, strikes ~1.8s+ apart.
 
 Under `prefers-reduced-motion: reduce` camera shakes are dropped, Glitch becomes a soft
 wash, the web slinger skips his somersault, the underwater pointer stops making ripples, the cracked panel stops flickering, Thunderstorm
-loses its flash and flicker, and particle counts drop across the canvas effects.
+loses its flash and flicker, Ghost cuts straight to the face with no rush, lunge, shake or dropped frames, and particle counts drop across the canvas effects.
 
 ## Where the effects get their behaviour
 
-All fifteen are built on measured physics or on reference photography rather than on
+All sixteen are built on measured physics or on reference photography rather than on
 hand-tuned keyframes, because the details that make something read as real are exactly the
 ones intuition gets wrong:
 
@@ -137,12 +158,16 @@ assign it from the options page, which links to `chrome://extensions/shortcuts`.
 ## Files
 
 ```
-manifest.json          MV3 manifest — activeTab, scripting, storage, alarms
+manifest.json          MV3 manifest — activeTab, scripting, storage, alarms, offscreen
                        + optional_host_permissions: <all_urls>
-background.js          service worker: alarms, keyboard shortcut, permission flow
+background.js          service worker: alarms, keyboard shortcut, permission flow, holiday icon,
+                       sound routing
+sounds.js              every sound, synthesised with Web Audio
+offscreen.html/.js     the offscreen document that plays them
 content.js             the injected core: overlay lifecycle, timing, kit helpers,
                        WebGL (gl + GLSL_LIB), lockScroll, blocks, play()
 fx/*.js                one module per effect, registered into the core
+fx/ghost/*.webp        the Ghost effect's images (built by tools/make-ghost-assets.py)
 theme.css              design system: font, pastel/ink colour, spring easings, type roles,
                        and the shared primitives (grouped list, segmented control,
                        switch, buttons)
@@ -154,6 +179,9 @@ icons/brand.svg        brand mark master; icon16/32/48/128.png are rendered from
 fonts/                 Plus Jakarta Sans (variable, latin) and its SIL OFL licence
 icons/fx/<id>.png      clay sticker icon per effect (192px), plus random, schedule,
                        settings; snap-frame-1..3.webp are the three frames of the snapping hand
+icons/holiday/         the Santa-hat toolbar icon (npm run icons:holiday)
+store/                 Web Store listing text, privacy policy, images and the release zip
+tools/pack.ps1         builds store/screenick-<version>.zip (npm run pack)
 tools/make-icons.mjs   regenerates the PNGs (npm install && npm run icons)
 ```
 
@@ -232,7 +260,8 @@ rely on a cast shadow and a faint grey rim to read on white pages.
 
 ## Adding an effect
 
-1. In `content.js`, write the effect:
+1. Create `fx/<id>.js`. Copy the opening lines of an existing module to get the helpers from
+   `window.__screenick.kit`, then write the effect:
 
 ```js
 function myEffect(stage, css, ctx) {
@@ -257,6 +286,7 @@ function myEffect(stage, css, ctx) {
    | `ctx.reduced` | true under `prefers-reduced-motion` |
    | `ctx.fit(intro, outro, min)` | `{intro, outro, hold, k}` that sum to exactly `duration`; `k` < 1 when intro/outro had to compress |
    | `ctx.hold(intro, outro, min)` | just the `hold` from `fit()` |
+   | `ctx.sound(name, opts)` | plays a sound from `sounds.js`; returns a handle with `stop(fadeMs)`. Silent when sound is off |
 
    Helpers in scope: `canvasLayer(stage)` (DPR-aware full-viewport 2D canvas),
    `loop(step)` (rAF tied to the overlay's lifetime), `later(fn, ms)`,
@@ -265,9 +295,10 @@ function myEffect(stage, css, ctx) {
    Prefix every selector with `${R}`, animate only `transform` / `opacity` / `filter`, and
    keep `linear` for genuinely constant motion only.
 
-2. Register it in the `EFFECTS` object in `content.js` and bump `RUNTIME`.
+2. End the module with `sfx.register('<id>', myEffect)`, add the file to `SFX_FILES` in
+   `effects.js`, and bump `RUNTIME` in `content.js`.
 
-3. Add `{ id, tint, label, blurb }` to `SFX_EFFECTS` in `effects.js` (`tint` is the
+3. Add the id to `$fxIcons` in `tools/pack.ps1`, and add `{ id, tint, label, blurb }` to `SFX_EFFECTS` in `effects.js` (`tint` is the
    effect's pastel card colour), and a 192×192 transparent
    clay-style icon at `icons/fx/<id>.png` to match the others. Popup tiles, keys, settings
    gallery and schedule picker all follow from that.
@@ -282,3 +313,12 @@ npm run icons
 `tools/make-icons.mjs` rasterizes `icons/brand.svg` with resvg (a dev-only dependency;
 the extension itself loads nothing from `node_modules`). 16 and 32px use a simplified
 mark with heavier strokes so it stays crisp in the toolbar.
+
+## Releasing
+
+1. Bump `version` in `manifest.json` and `package.json`. The Web Store refuses a version it
+   has already seen.
+2. Run `npm run pack`. It writes `store/screenick-<version>.zip` with only the runtime files.
+3. Upload the zip and copy the fields from `store/LISTING.md`.
+
+`npm run store` rebuilds the regular store images and `npm run store:xmas` the Christmas set.

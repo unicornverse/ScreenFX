@@ -254,6 +254,9 @@ void main() {
     };
     zero();
 
+    // sound: the hum dies with the display, a hard cut at END
+    ctx.sound('glitch-hum', { duration: END, volume: ctx.reduced ? 0.5 : 1 });
+
     if (ctx.reduced) {
       // A static broken frame. Blocks and bands change at most every 1.2s;
       // no black, inversion, roll, swap or colour crush.
@@ -384,6 +387,15 @@ void main() {
 
     bursts.sort((x, y) => x.a - y.a);
 
+    // sound: static on every burst. Requested ~200ms ahead rather than all
+    // at once, so a long glitch is not dozens of sounds queued at t=0.
+    const t0 = performance.now();
+    bursts.forEach((b) => {
+      later(() => ctx.sound('glitch', {
+        delay: Math.max(0, b.a - (performance.now() - t0)), duration: Math.max(30, b.b - b.a), amp: b.amp
+      }), Math.max(0, b.a - 200));
+    });
+
     // the monitor's own OSD for the dropout
     let osd = null;
     if (osdAt) {
@@ -480,6 +492,17 @@ ${R} .sfx-osd b{display:block;font-weight:600;font-size:17px;margin-bottom:4px;c
     const strobe = cycles * CYCLE;
     const residual = Math.max(0, ctx.duration - strobe);
     const total = strobe + residual;
+
+    // sound: hum through the strobe, cut dead when it settles; static where
+    // the slice keyframes flash (their % stops, roughly)
+    ctx.sound('glitch-hum', { duration: strobe });
+    for (let c = 0; c < cycles; c++) {
+      for (const at of [0.03, 0.09, 0.22, 0.34, 0.46, 0.58, 0.68, 0.81, 0.88]) {
+        if (Math.random() < 0.75) {
+          ctx.sound('glitch', { delay: (c + at) * CYCLE, duration: rand(0.04, 0.1) * CYCLE, amp: rand(0.5, 1) });
+        }
+      }
+    }
 
     css(`
 ${R} .sfx-gs{position:absolute;left:-8%;width:116%;opacity:0;

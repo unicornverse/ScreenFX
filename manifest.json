@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Screenick",
-  "version": "2.1.0",
-  "description": "Click when bored. Fifteen full-screen visual pranks for whatever tab you are on, on demand or on a timer.",
+  "version": "2.1.1",
+  "description": "Click when bored. Sixteen full-screen visual pranks for whatever tab you are on, on demand or on a timer.",
   "permissions": [
     "activeTab",
     "scripting",
     "storage",
-    "alarms"
+    "alarms",
+    "offscreen"
   ],
   "optional_host_permissions": [
     "<all_urls>"
@@ -45,7 +46,8 @@
       "resources": [
         "icons/fx/snap-frame-1.webp",
         "icons/fx/snap-frame-2.webp",
-        "icons/fx/snap-frame-3.webp"
+        "icons/fx/snap-frame-3.webp",
+        "fx/ghost/*.webp"
       ],
       "matches": [
         "<all_urls>"

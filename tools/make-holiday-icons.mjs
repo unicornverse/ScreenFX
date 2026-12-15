@@ -1,8 +1,7 @@
 /* ============================================================================
  * Screenick holiday icon generator
  * ----------------------------------------------------------------------------
- * Dresses the logo (icons/icon128.png) in a knitted Santa hat and a striped
- * knitted scarf, and writes:
+ * Dresses the logo (icons/icon128.png) in a knitted Santa hat, and writes:
  *
  *   icons/holiday/icon{16,32,48,128}.png   extension icons
  *   icons/holiday/logo-512.png             large showcase logo for store art
@@ -15,11 +14,10 @@
  * --svg also dumps the composed SVGs next to the PNGs for debugging.
  *
  * The logo is nearly full-bleed, so for 48+ it is drawn at 78% to make room
- * for the hat above it and the scarf tail below it. The cursor is re-drawn
- * over the scarf so it stays in front.
+ * for the hat above it.
  *
  * Detail levels:
- *   full   (512, 128)  knit stitches (V rows) on hat, ribbed cuff and scarf,
+ *   full   (512, 128)  knit stitches (V rows) on hat, ribbed cuff,
  *                      volume shading, ambient occlusion, cast shadows,
  *                      fluffy pom-pom, snow dusting
  *   mid    (48)        same build with larger stitches and less snow
@@ -47,14 +45,7 @@ const BASE_T = `translate(${BASE_X} ${BASE_Y}) scale(${BASE_S})`;
 
 /* Hat sits on the title bar, which is tilted about -9deg. */
 const HAT_T = 'translate(59 45) rotate(-9) scale(.86)';
-/* Scarf wraps the bottom edge of the window. */
-const SCARF_T = 'translate(55 103.5) rotate(-7)';
 
-/* Cursor outline in logo pixels; re-drawn on top of the scarf. */
-const CURSOR =
-  '84.5,83.5 92,84.5 100,87.5 107,90.5 113,93.5 118.5,96.5 119.5,99 117,102 ' +
-  '113,102.5 114.5,107 115.5,112 113.5,117.5 110,119 106.5,118 103.5,114 ' +
-  '101,110 99,112 97.5,117 93,118.5 89.5,116.5 88.5,108 86.5,97 84.5,89';
 
 /* ---------------------------------------------------------------- shapes */
 /* Hat, local coords: cuff centred on the origin, crown rising above it and
@@ -74,20 +65,6 @@ const CUFF =
   'C-51.5 -7.5 -50 -11 -46 -11.5 Z';
 const POM = { x: 60, y: -6, r: 12.5 };
 
-/* Scarf, local coords: the band runs along x; ends taper as they wrap. */
-const BAND =
-  'M-38 -8 C-12 -10.5 14 -10.5 36 -8 C40 -7.5 42 -4 42 0 C42 4 40 7.5 36 8 ' +
-  'C14 10.5 -12 11 -38 9 C-42 8.5 -44 5 -44 0.5 C-44 -3.5 -42 -7.5 -38 -8 Z';
-/* Tail hanging from the knot, local to the scarf. */
-const TAIL =
-  'M-20 2 C-15 1 -9 1.5 -5 3 C-5 7.5 -5.5 12 -6.5 16 ' +
-  'C-11 17 -15.5 17 -20.5 16 C-20.5 11 -20.5 6.5 -20 2 Z';
-const TAIL_BACK =
-  'M-11 3 C-6 2.5 -1 3 3.5 4.5 C3.5 7.5 3 10.5 2 13.5 ' +
-  'C-2 14.5 -6.5 14.5 -11 13.5 C-11 10 -11 6.5 -11 3 Z';
-const KNOT =
-  'M-19 -6.5 C-14 -8.8 -8 -8.5 -4 -5.5 C-2.2 -1.5 -2.5 4 -5 7.5 ' +
-  'C-9.5 9.5 -15.5 9 -19 6.5 C-21 2.5 -21 -2.5 -19 -6.5 Z';
 
 /* --------------------------------------------------------------- helpers */
 function rng(seed) {
@@ -120,7 +97,7 @@ const clamp = (v) => Math.max(0, Math.min(1, v));
 
 /* ----------------------------------------------------------------- defs */
 /* Knit stitch tile in greys, applied with multiply over a flat colour so one
-   tile works for red, white and the scarf stripes. w x h is one stitch. */
+   tile works for red and white. w x h is one stitch. */
 function stitchPattern(id, w, h, transform = '') {
   const leg = (cx, rot) =>
     [-h, 0, h]
@@ -168,14 +145,11 @@ function ribPattern(id, w, h) {
 function defs(level) {
   const knit = level === 'mid' ? [5.6, 4.6] : [3.6, 3];
   const rib = level === 'mid' ? [6, 5] : [4, 3.1];
-  const sknit = level === 'mid' ? [5, 4.2] : [3.2, 2.7];
   return `
 <defs>
   ${stitchPattern('knit', knit[0], knit[1])}
   ${ribPattern('rib', rib[0], rib[1])}
   ${stitchPattern('knitTip', knit[0], knit[1], 'rotate(38)')}
-  ${stitchPattern('sknit', sknit[0], sknit[1])}
-  ${stitchPattern('tknit', sknit[0], sknit[1], 'rotate(90)')}
 
   <clipPath id="crownClip"><path d="${CROWN}"/></clipPath>
   <mask id="crownTop" maskUnits="userSpaceOnUse" x="-70" y="-60" width="140" height="70">
@@ -183,11 +157,6 @@ function defs(level) {
   </mask>
   <clipPath id="flopClip"><path d="${FLOP}"/></clipPath>
   <clipPath id="cuffClip"><path d="${CUFF}"/></clipPath>
-  <clipPath id="bandClip"><path d="${BAND}"/></clipPath>
-  <clipPath id="tailClip"><path d="${TAIL}"/></clipPath>
-  <clipPath id="tailBackClip"><path d="${TAIL_BACK}"/></clipPath>
-  <clipPath id="knotClip"><path d="${KNOT}"/></clipPath>
-  <clipPath id="cursorClip"><polygon points="${CURSOR}"/></clipPath>
   <mask id="logoMask" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
     <image x="0" y="0" width="128" height="128" transform="${BASE_T}" href="data:image/png;base64,${BASE}"/>
   </mask>
@@ -257,31 +226,8 @@ function defs(level) {
     <stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#f3f3f6"/>
     <stop offset=".85" stop-color="#c9ccd9"/><stop offset="1" stop-color="#a6abc0"/>
   </radialGradient>
-  <linearGradient id="bandShade" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#fff" stop-opacity=".25"/>
-    <stop offset=".3" stop-color="#fff" stop-opacity="0"/>
-    <stop offset=".65" stop-color="#000" stop-opacity=".05"/>
-    <stop offset="1" stop-color="#1a0010" stop-opacity=".5"/>
-  </linearGradient>
-  <linearGradient id="bandEnds" gradientUnits="userSpaceOnUse" x1="-44" x2="42">
-    <stop offset="0" stop-color="#1a0010" stop-opacity=".55"/>
-    <stop offset=".1" stop-color="#1a0010" stop-opacity="0"/>
-    <stop offset=".88" stop-color="#1a0010" stop-opacity="0"/>
-    <stop offset="1" stop-color="#1a0010" stop-opacity=".5"/>
-  </linearGradient>
   <linearGradient id="snowFade" gradientUnits="userSpaceOnUse" x1="0" y1="-50" x2="0" y2="-24">
     <stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#000"/>
-  </linearGradient>
-  <radialGradient id="knotShade" cx=".38" cy=".3" r=".75">
-    <stop offset="0" stop-color="#fff" stop-opacity=".25"/>
-    <stop offset=".5" stop-color="#000" stop-opacity="0"/>
-    <stop offset="1" stop-color="#1a0010" stop-opacity=".55"/>
-  </radialGradient>
-  <linearGradient id="tailShade" x1="0" x2="1">
-    <stop offset="0" stop-color="#1a0010" stop-opacity=".35"/>
-    <stop offset=".3" stop-color="#fff" stop-opacity=".1"/>
-    <stop offset=".6" stop-color="#000" stop-opacity="0"/>
-    <stop offset="1" stop-color="#1a0010" stop-opacity=".45"/>
   </linearGradient>
 </defs>`;
 }
@@ -364,66 +310,7 @@ function hatFull(level) {
 </g>`;
 }
 
-/* Stripes across the band: curved slightly so they wrap the tube. */
-function bandStripes() {
-  let s = '';
-  for (let x = -50; x < 48; x += 12) {
-    s += `<path d="M${x} -13 C${x - 1.5} -4 ${x - 1.5} 4 ${x} 13 L${x + 6} 13 C${x + 4.5} 4 ${x + 4.5} -4 ${x + 6} -13 Z"/>`;
-  }
-  return s;
-}
-function tailStripes(x0, x1, y0, y1) {
-  let s = '';
-  const m = (x0 + x1) / 2;
-  for (let y = y0; y < y1; y += 7) s += `<path d="M${x0} ${y} C${m} ${y + 1} ${m} ${y + 1} ${x1} ${y} L${x1} ${y + 3.5} C${m} ${y + 4.5} ${m} ${y + 4.5} ${x0} ${y + 3.5} Z"/>`;
-  return s;
-}
-function fringe(x0, x1, y, n, seed, dark = false) {
-  const r = rng(seed);
-  let s = '';
-  for (let i = 0; i < n; i++) {
-    const x = x0 + ((i + 0.5) / n) * (x1 - x0);
-    const len = 2.2 + r() * 1.2;
-    const c = i % 2 ? (dark ? '#cfc8c2' : WOOL) : dark ? RED_DEEP : RED;
-    s += `<path d="M${f(x)} ${f(y - 1)} q${f(r() - 0.5)} ${f(len / 2)} ${f(r() * 0.8 - 0.4)} ${f(len)}" stroke="${c}" stroke-width="1.5" stroke-linecap="round" fill="none"/>`;
-  }
-  return s;
-}
 
-function scarfFull(level) {
-  const mid = level === 'mid';
-  const snow = speckles(41, mid ? 9 : 30, [-49, -12, 45, -3], (x, y) => clamp((-y - 3) / 7), 0.3, 0.8);
-  const tailSnow = speckles(77, mid ? 3 : 8, [-20, -8, -3, -2], () => 0.6, 0.3, 0.7);
-  return `
-<!-- AO of the scarf onto the window -->
-<g mask="url(#logoMask)">
-  <g transform="${SCARF_T}"><path d="${BAND}" transform="translate(0 -2.5)" fill="${INK}" opacity=".5" filter="url(#blur2)"/></g>
-</g>
-<g transform="${SCARF_T}">
-  <g opacity=".22" filter="url(#blur2)" transform="translate(0.6 2)"><path d="${BAND}"/><path d="${TAIL}"/></g>
-
-  <!-- back tail -->
-  ${knitted('tailBackClip', TAIL_BACK, `<rect x="-14" y="0" width="20" height="20" fill="${RED_DEEP}"/>
-    <g fill="#d9d4cf">${tailStripes(-14, 6, 5.5, 20)}</g>`, 'tknit', `<rect x="-14" y="0" width="20" height="20" fill="#1a0010" opacity=".3"/>`)}
-  <g opacity=".9">${fringe(-10, 2, 13.5, 5, 3, true)}</g>
-
-  <!-- band -->
-  ${knitted('bandClip', BAND, `<rect x="-50" y="-13" width="100" height="26" fill="${RED}"/>
-    <g fill="${WOOL}">${bandStripes()}</g>`, 'sknit', `
-    <path d="${BAND}" fill="url(#bandShade)"/>
-    <path d="${BAND}" fill="url(#bandEnds)"/>`)}
-  <g clip-path="url(#bandClip)" fill="#fff">${snow}</g>
-
-  <!-- front tail + knot -->
-  ${knitted('tailClip', TAIL, `<rect x="-24" y="0" width="22" height="22" fill="${RED}"/>
-    <g fill="${WOOL}">${tailStripes(-24, -2, 6, 20)}</g>`, 'tknit', `<path d="${TAIL}" fill="url(#tailShade)"/>`)}
-  ${fringe(-19.5, -6.5, 16.3, 7, 9)}
-  ${knitted('knotClip', KNOT, `<rect x="-22" y="-10" width="22" height="22" fill="${RED}"/>
-    <g fill="${WOOL}"><path d="M-14.5 -10 C-15.5 -2 -15.5 4 -14.5 12 L-9.5 12 C-10.5 4 -10.5 -2 -9.5 -10 Z"/></g>`, 'sknit', `
-    <path d="${KNOT}" fill="url(#knotShade)"/>`)}
-  <g fill="#fff">${tailSnow}</g>
-</g>`;
-}
 
 /* --------------------------------------------------------- small (16/32) */
 /* At toolbar size the logo is kept at 100% and 1:1 (the size-specific PNG,
@@ -431,7 +318,6 @@ function scarfFull(level) {
    bar instead of sitting above it. Flat colours, a navy outline, no texture. */
 const SMALL_HAT_T = 'translate(58 27.5) rotate(-9)';
 const SMALL_SQUASH = 'scale(1 .78)'; // keeps the hat on the title bar, clear of the eyes
-const SMALL_SCARF_T = 'translate(48 106) rotate(-8)';
 const S_CROWN =
   'M-51 -5 C-52 -18 -43 -29 -23 -32.5 C-7 -35 13 -34 28 -27.5 ' +
   'C39 -23 47 -19.5 54 -14 C47 -12.5 40 -12 33 -12 C37 -9 41 -7 45 -5 Z';
@@ -464,26 +350,6 @@ function hatSmall(size) {
 </g>`;
 }
 
-function scarfSmall(size) {
-  const sw = size <= 16 ? 13 : 7;
-  let stripes = '';
-  if (size > 16) for (let x = -37; x < 45; x += 14) stripes += `<rect x="${x}" y="-13" width="7" height="26"/>`;
-  return `
-<g transform="${SMALL_SCARF_T}">
-  <g fill="${INK}" stroke="${INK}" stroke-width="${sw}" stroke-linejoin="round">
-    <path d="${BAND}"/><path d="${TAIL}"/>
-  </g>
-  <g clip-path="url(#tailClip)">
-    <rect x="-24" y="0" width="22" height="22" fill="${RED_DEEP}"/>
-    <rect x="-24" y="9" width="22" height="${size > 16 ? 4 : 0}" fill="#fff"/>
-  </g>
-  <g clip-path="url(#bandClip)">
-    <rect x="-50" y="-13" width="100" height="26" fill="${RED}"/>
-    <g fill="#fff">${stripes}</g>
-    <rect x="-50" y="3.5" width="100" height="10" fill="#4a0010" opacity=".22"/>
-  </g>
-</g>`;
-}
 
 /* ---------------------------------------------------------------- compose */
 function compose(size) {
@@ -494,11 +360,6 @@ function compose(size) {
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${size}" height="${size}" viewBox="0 0 128 128">
 ${defs(level)}
 <image x="0" y="0" width="128" height="128" transform="${baseT}" preserveAspectRatio="none" href="data:image/png;base64,${base}"/>
-${small ? scarfSmall(size) : scarfFull(level)}
-<!-- cursor stays in front of the scarf -->
-<g clip-path="url(#cursorClip)" transform="${baseT}">
-  <image x="0" y="0" width="128" height="128" preserveAspectRatio="none" href="data:image/png;base64,${base}"/>
-</g>
 ${small ? hatSmall(size) : hatFull(level)}
 </svg>`;
 }

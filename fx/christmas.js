@@ -1017,6 +1017,7 @@
 
     function pop(gf, t) {
       gf.state = POP; gf.popT = t;
+      ctx.sound('gift-pop', { pan: clamp((gf.x / W) * 2 - 1, -1, 1) * 0.7 });
       const A = gf.art;
       gf.lx = gf.x; gf.ly = gf.y - gf.lift - gf.h + A.lidH * 0.5; gf.lth = gf.th;
       gf.lvx = reduced ? 0 : rand(-170, 170); gf.lvy = reduced ? 0 : -rand(560, 760); gf.lw = reduced ? 0 : rand(-8, 8);
@@ -1085,6 +1086,11 @@
           off: -1, done: false, bubble: false, d0: 0, d1: 0, lastDrop: -1e9 });
         t0 += CROSS + 2400;
       }
+    }
+    // sound: sleigh bells for each pass, travelling the way the sleigh does
+    for (const P of passes) {
+      const len = Math.min(CROSS, total - P.t0);
+      if (len > 600) ctx.sound('sleigh-bells', { delay: P.t0, duration: len, panFrom: -0.9 * P.dir, panTo: 0.9 * P.dir });
     }
     // path history of the lead, so every piece of the team follows it
     const HN = 1024, hx = new Float32Array(HN), hy = new Float32Array(HN), hs = new Float32Array(HN);

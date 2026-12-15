@@ -470,6 +470,12 @@ ${R} .snap-word svg{display:block;width:100%;height:auto;overflow:visible;}
     };
 
     draw(-1);
+    // sound: the snap lands with the flash (frame 3, 1010ms scaled), the dust
+    // sweeps the way the crumbling does, and whispers back for the reassembly
+    const side = fromLeft ? -1 : 1;
+    ctx.sound('snap', { delay: Math.round(1010 * PRE / 1.25), pan: side * 0.45 });
+    ctx.sound('dust', { delay: preMs, duration: simMs, panFrom: side * 0.8, panTo: -side * 0.8 });
+    if (outroMs > 300) ctx.sound('dust', { delay: tOutro, duration: outroMs, panFrom: -side * 0.6, panTo: side * 0.6, volume: 0.6 });
     hand(stage, css, fromLeft, PRE / 1.25);
     shake(stage, Math.round(1010 * PRE / 1.25), 460);
 
